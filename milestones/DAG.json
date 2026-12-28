@@ -1,0 +1,34 @@
+{
+  "milestones": [
+    {
+      "id": "m1",
+      "title": "Degraded baseline and seeded outage",
+      "depends_on": [],
+      "checkpoint": "checkpoints/m1"
+    },
+    {
+      "id": "m2",
+      "title": "GPS validation and DLQ",
+      "depends_on": [
+        "m1"
+      ],
+      "checkpoint": "checkpoints/m2"
+    },
+    {
+      "id": "m3",
+      "title": "Ghost reaper and exact surge",
+      "depends_on": [
+        "m2"
+      ],
+      "checkpoint": "checkpoints/m3"
+    },
+    {
+      "id": "m4",
+      "title": "Canonical lock order and fare journal",
+      "depends_on": [
+        "m3"
+      ],
+      "checkpoint": "checkpoints/m4"
+    }
+  ]
+}

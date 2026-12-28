@@ -1,0 +1,205 @@
+{
+  "total_mutants": 28,
+  "killed": 28,
+  "survived": 0,
+  "kill_rate_pct": 100.0,
+  "duration_s": 3.47,
+  "mutants": [
+    {
+      "mutant": "ttl_90_to_9000",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "ttl_boundary_ge",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "ghost_delete_removed",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "heartbeat_update_removed",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "surge_125_to_120",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "surge_150_to_140",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "surge_200_to_190",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "surge_cap_300_to_250",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "surge_ratio_boundary",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "cell_floor_to_round",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "nan_check_removed",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "null_island_check_removed",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "lat_range_widened",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "lon_range_widened",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "stale_window_widened",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "future_skew_widened",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "dlq_code_422_to_200",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "nan_reason_swapped",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "lag_off_by_one",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "lock_order_reversed",
+      "file": "dispatch_api.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestDispatch",
+      "test_exit": 1
+    },
+    {
+      "mutant": "conflict_code_409_to_200",
+      "file": "dispatch_api.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestDispatch",
+      "test_exit": 1
+    },
+    {
+      "mutant": "contention_check_removed",
+      "file": "dispatch_api.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestDispatch",
+      "test_exit": 1
+    },
+    {
+      "mutant": "idempotency_dedupe_removed",
+      "file": "fare_reconciler.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    },
+    {
+      "mutant": "compensation_zeroed",
+      "file": "fare_reconciler.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    },
+    {
+      "mutant": "drift_always_zero",
+      "file": "fare_reconciler.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    },
+    {
+      "mutant": "mutate_allowed",
+      "file": "fare_reconciler.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    },
+    {
+      "mutant": "delete_allowed",
+      "file": "fare_reconciler.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    },
+    {
+      "mutant": "reregister_allowed",
+      "file": "fare_reconciler.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    }
+  ]
+}

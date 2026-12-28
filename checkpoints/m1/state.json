@@ -1,0 +1,12 @@
+{
+  "milestone": "m1",
+  "description": "Degraded baseline. All four outage modes present.",
+  "modules_fixed": [],
+  "expected_metrics": {
+    "lag": 4000,
+    "dlq_count": 0,
+    "ghost_count": 60,
+    "double_assigned": 15,
+    "fare_drift_cents": "nonzero"
+  }
+}

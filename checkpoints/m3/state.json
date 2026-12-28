@@ -1,0 +1,13 @@
+{
+  "milestone": "m3",
+  "description": "Ghost reaper and surge landed. Zero ghosts after sweep.",
+  "modules_fixed": [
+    "gps_ingestor.py",
+    "spatial_grid.py"
+  ],
+  "expected_metrics": {
+    "lag": 0,
+    "dlq_count": 800,
+    "ghost_count": 0
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "milestone": "m2",
+  "description": "GPS DLQ landed. Poison pills quarantined, lag 0.",
+  "modules_fixed": [
+    "gps_ingestor.py"
+  ],
+  "expected_metrics": {
+    "lag": 0,
+    "dlq_count": 800,
+    "ghost_count": 60
+  }
+}

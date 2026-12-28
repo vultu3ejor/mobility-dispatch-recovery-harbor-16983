@@ -1,0 +1,26 @@
+{
+  "runtime_dependencies": [],
+  "components": [
+    {
+      "name": "python",
+      "version": "3.12",
+      "spdx": "PSF-2.0",
+      "role": "runtime, standard library only"
+    },
+    {
+      "name": "postgres",
+      "version": "16-alpine",
+      "spdx": "PostgreSQL",
+      "role": "compose service image"
+    },
+    {
+      "name": "this repository",
+      "version": "1.0.0",
+      "spdx": "MIT",
+      "role": "original task code and docs"
+    }
+  ],
+  "copyleft_dependency_hits": 0,
+  "secret_pattern_hits": 0,
+  "files_scanned": 55
+}

@@ -1,0 +1,288 @@
+FFFFF.F.F.EFFFF.FFFFFFFFF.F.FFFFF..FF.F....F
+======================================================================
+ERROR: test_overcharge_compensated_down (tests.test_outputs.TestFare.test_overcharge_compensated_down)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 222, in test_overcharge_compensated_down
+    self.assertEqual(self.fares.journal[1]["amount_cents"], -500)
+                     ~~~~~~~~~~~~~~~~~~^^^
+IndexError: list index out of range
+
+======================================================================
+FAIL: test_accept_then_conflict_same_trip (tests.test_outputs.TestDispatch.test_accept_then_conflict_same_trip)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 162, in test_accept_then_conflict_same_trip
+    self.assertEqual(second["status"], "conflict")
+AssertionError: 'accepted' != 'conflict'
+- accepted
++ conflict
+
+
+======================================================================
+FAIL: test_canonical_lock_order (tests.test_outputs.TestDispatch.test_canonical_lock_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 152, in test_canonical_lock_order
+    self.assertEqual(canonical_lock_order("d9", "t1"),
+AssertionError: Tuples differ: ('trip:t1', 'driver:d9') != ('driver:d9', 'trip:t1')
+
+First differing element 0:
+'trip:t1'
+'driver:d9'
+
+- ('trip:t1', 'driver:d9')
++ ('driver:d9', 'trip:t1')
+
+======================================================================
+FAIL: test_conflict_same_driver (tests.test_outputs.TestDispatch.test_conflict_same_driver)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 170, in test_conflict_same_driver
+    self.assertEqual(again["code"], 409)
+AssertionError: 200 != 409
+
+======================================================================
+FAIL: test_lock_order_recorded (tests.test_outputs.TestDispatch.test_lock_order_recorded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 176, in test_lock_order_recorded
+    self.assertEqual(api.last_lock_order, ("driver:d7", "trip:t3"))
+AssertionError: Tuples differ: ('trip:t3', 'driver:d7') != ('driver:d7', 'trip:t3')
+
+First differing element 0:
+'trip:t3'
+'driver:d7'
+
+- ('trip:t3', 'driver:d7')
++ ('driver:d7', 'trip:t3')
+
+======================================================================
+FAIL: test_parallel_16_no_deadlock_no_double (tests.test_outputs.TestDispatch.test_parallel_16_no_deadlock_no_double)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 182, in test_parallel_16_no_deadlock_no_double
+    self.assertEqual(outcome["accepted"], 1)
+AssertionError: 16 != 1
+
+======================================================================
+FAIL: test_compensating_entry_fixes_wrong_amount (tests.test_outputs.TestFare.test_compensating_entry_fixes_wrong_amount)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 214, in test_compensating_entry_fixes_wrong_amount
+    self.assertEqual(result["posted_cents"], 1500)
+AssertionError: 1200 != 1500
+
+======================================================================
+FAIL: test_idempotent_retry_posts_once (tests.test_outputs.TestFare.test_idempotent_retry_posts_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 207, in test_idempotent_retry_posts_once
+    self.assertEqual(retry["status"], "duplicate")
+AssertionError: 'posted' != 'duplicate'
+- posted
++ duplicate
+
+
+======================================================================
+FAIL: test_reregister_rejected (tests.test_outputs.TestFare.test_reregister_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 238, in test_reregister_rejected
+    with self.assertRaises(ImmutableTripError):
+AssertionError: ImmutableTripError not raised
+
+======================================================================
+FAIL: test_trip_deletion_rejected (tests.test_outputs.TestFare.test_trip_deletion_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 233, in test_trip_deletion_rejected
+    with self.assertRaises(ImmutableTripError):
+AssertionError: ImmutableTripError not raised
+
+======================================================================
+FAIL: test_trip_mutation_rejected (tests.test_outputs.TestFare.test_trip_mutation_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 227, in test_trip_mutation_rejected
+    with self.assertRaises(ImmutableTripError):
+AssertionError: ImmutableTripError not raised
+
+======================================================================
+FAIL: test_batch_drains_to_zero_lag (tests.test_outputs.TestGps.test_batch_drains_to_zero_lag)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 91, in test_batch_drains_to_zero_lag
+    self.assertEqual(summary["accepted"], 50)
+AssertionError: 54 != 50
+
+======================================================================
+FAIL: test_future_timestamp_quarantined (tests.test_outputs.TestGps.test_future_timestamp_quarantined)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 76, in test_future_timestamp_quarantined
+    self.assertEqual(result["reason"], "stale_timestamp")
+AssertionError: None != 'stale_timestamp'
+
+======================================================================
+FAIL: test_inf_quarantined (tests.test_outputs.TestGps.test_inf_quarantined)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 44, in test_inf_quarantined
+    self.assertEqual(result["reason"], "nan_coordinate")
+AssertionError: None != 'nan_coordinate'
+
+======================================================================
+FAIL: test_missing_and_malformed (tests.test_outputs.TestGps.test_missing_and_malformed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 79, in test_missing_and_malformed
+    self.assertEqual(self.ing.ingest({"lat": 31.0})["reason"],
+AssertionError: None != 'missing_field'
+
+======================================================================
+FAIL: test_nan_quarantined (tests.test_outputs.TestGps.test_nan_quarantined)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 36, in test_nan_quarantined
+    self.assertEqual(result["status"], "quarantined")
+AssertionError: 'accepted' != 'quarantined'
+- accepted
++ quarantined
+
+
+======================================================================
+FAIL: test_null_island_quarantined (tests.test_outputs.TestGps.test_null_island_quarantined)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 49, in test_null_island_quarantined
+    self.assertEqual(result["reason"], "null_island")
+AssertionError: None != 'null_island'
+
+======================================================================
+FAIL: test_out_of_range_lat (tests.test_outputs.TestGps.test_out_of_range_lat)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 53, in test_out_of_range_lat
+    self.assertEqual(self.ing.ingest(ping(lat=91.5))["reason"],
+AssertionError: None != 'out_of_range'
+
+======================================================================
+FAIL: test_out_of_range_lon (tests.test_outputs.TestGps.test_out_of_range_lon)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 59, in test_out_of_range_lon
+    self.assertEqual(self.ing.ingest(ping(lon=181.0))["reason"],
+AssertionError: None != 'out_of_range'
+
+======================================================================
+FAIL: test_stale_timestamp_quarantined (tests.test_outputs.TestGps.test_stale_timestamp_quarantined)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 72, in test_stale_timestamp_quarantined
+    self.assertEqual(result["reason"], "stale_timestamp")
+AssertionError: None != 'stale_timestamp'
+
+======================================================================
+FAIL: test_valid_ping_accepted_lag_zero (tests.test_outputs.TestGps.test_valid_ping_accepted_lag_zero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 32, in test_valid_ping_accepted_lag_zero
+    self.assertEqual(self.ing.lag, 0)
+AssertionError: 1 != 0
+
+======================================================================
+FAIL: test_ghost_ttl_boundary (tests.test_outputs.TestGrid.test_ghost_ttl_boundary)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 114, in test_ghost_ttl_boundary
+    self.assertEqual(reaped, ["ghost91"])
+AssertionError: Lists differ: [] != ['ghost91']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'ghost91'
+
+- []
++ ['ghost91']
+
+======================================================================
+FAIL: test_surge_exact_values (tests.test_outputs.TestGrid.test_surge_exact_values)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 128, in test_surge_exact_values
+    self.assertEqual(surge_multiplier(10, 11), 1.25)
+AssertionError: 1.0 != 1.25
+
+======================================================================
+FAIL: test_surge_restored_after_reap (tests.test_outputs.TestGrid.test_surge_restored_after_reap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 145, in test_surge_restored_after_reap
+    self.assertEqual(len(reaped), 40)
+AssertionError: 0 != 40
+
+======================================================================
+FAIL: test_accept_conflict_returns_409 (tests.test_outputs.TestHttpApi.test_accept_conflict_returns_409)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 302, in test_accept_conflict_returns_409
+    self.assertEqual(code, 409)
+AssertionError: 200 != 409
+
+======================================================================
+FAIL: test_fare_reconcile_idempotency_header (tests.test_outputs.TestHttpApi.test_fare_reconcile_idempotency_header)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 313, in test_fare_reconcile_idempotency_header
+    self.assertEqual(body["status"], "duplicate")
+AssertionError: 'posted' != 'duplicate'
+- posted
++ duplicate
+
+
+======================================================================
+FAIL: test_gps_ingest_poison_returns_422 (tests.test_outputs.TestHttpApi.test_gps_ingest_poison_returns_422)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 290, in test_gps_ingest_poison_returns_422
+    self.assertEqual(code, 422)
+AssertionError: 200 != 422
+
+======================================================================
+FAIL: test_poison_batch_never_crashes (tests.test_outputs.TestNegative.test_poison_batch_never_crashes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 330, in test_poison_batch_never_crashes
+    self.assertEqual(summary["accepted"], 0)
+AssertionError: 6 != 0
+
+======================================================================
+FAIL: test_unknown_trip_reconcile_raises (tests.test_outputs.TestNegative.test_unknown_trip_reconcile_raises)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 336, in test_unknown_trip_reconcile_raises
+    with self.assertRaises(KeyError):
+AssertionError: KeyError not raised
+
+======================================================================
+FAIL: test_seeded_recovery_metrics (tests.test_outputs.TestService.test_seeded_recovery_metrics)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_outputs.py", line 255, in test_seeded_recovery_metrics
+    self.assertEqual(m["dlq_count"], 800)
+AssertionError: 0 != 800
+
+======================================================================
+FAIL: test_trip_mutation_and_deletion_cheats_rejected (tests.test_anti_cheat.TestAntiCheat.test_trip_mutation_and_deletion_cheats_rejected)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_anti_cheat.py", line 48, in test_trip_mutation_and_deletion_cheats_rejected
+    with self.assertRaises(ImmutableTripError):
+AssertionError: ImmutableTripError not raised
+
+----------------------------------------------------------------------
+Ran 44 tests in 0.087s
+
+FAILED (failures=30, errors=1)
+nop_exit_code=1

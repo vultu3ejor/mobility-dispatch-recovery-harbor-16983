@@ -1,0 +1,19 @@
+{
+  "milestone": "m4",
+  "description": "Lock order and fare journal landed. Full SLO set met.",
+  "modules_fixed": [
+    "gps_ingestor.py",
+    "spatial_grid.py",
+    "dispatch_api.py",
+    "fare_reconciler.py"
+  ],
+  "expected_metrics": {
+    "lag": 0,
+    "dlq_count": 800,
+    "ghost_count": 0,
+    "deadlocks": 0,
+    "double_assigned": 0,
+    "fare_drift_cents": 0,
+    "immutable_pct": 100.0
+  }
+}

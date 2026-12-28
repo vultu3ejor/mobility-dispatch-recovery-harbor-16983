@@ -1,0 +1,45 @@
+{"driver_id": "d000", "event": "gps_poison_pill", "lat": null, "lon": 121.494314, "reason": "nan_coordinate", "ts": 1700000000}
+{"driver_id": "d001", "event": "gps_poison_pill", "lat": 31.221955, "lon": 121.504943, "reason": "null_island", "ts": 1699999963}
+{"driver_id": "d002", "event": "gps_poison_pill", "lat": 31.235167, "lon": 121.54991, "reason": "out_of_range", "ts": 1699999926}
+{"driver_id": "d003", "event": "gps_poison_pill", "lat": 31.211399, "lon": 121.458624, "reason": "stale_timestamp", "ts": 1699999889}
+{"driver_id": "d004", "event": "gps_poison_pill", "lat": null, "lon": 121.517908, "reason": "nan_coordinate", "ts": 1699999852}
+{"driver_id": "d005", "event": "gps_poison_pill", "lat": 31.292958, "lon": 121.518916, "reason": "null_island", "ts": 1699999815}
+{"driver_id": "d006", "event": "gps_poison_pill", "lat": 31.207692, "lon": 121.529837, "reason": "out_of_range", "ts": 1699999778}
+{"driver_id": "d007", "event": "gps_poison_pill", "lat": 31.232448, "lon": 121.466417, "reason": "stale_timestamp", "ts": 1699999741}
+{"driver_id": "d008", "event": "gps_poison_pill", "lat": null, "lon": 121.488159, "reason": "nan_coordinate", "ts": 1699999704}
+{"driver_id": "d009", "event": "gps_poison_pill", "lat": 31.227499, "lon": 121.503798, "reason": "null_island", "ts": 1699999667}
+{"driver_id": "d010", "event": "gps_poison_pill", "lat": 31.201032, "lon": 121.494079, "reason": "out_of_range", "ts": 1699999630}
+{"driver_id": "d011", "event": "gps_poison_pill", "lat": 31.219264, "lon": 121.516754, "reason": "stale_timestamp", "ts": 1699999593}
+{"driver_id": "d012", "event": "gps_poison_pill", "lat": null, "lon": 121.469893, "reason": "nan_coordinate", "ts": 1699999556}
+{"driver_id": "d013", "event": "gps_poison_pill", "lat": 31.212428, "lon": 121.537462, "reason": "null_island", "ts": 1699999519}
+{"driver_id": "d014", "event": "gps_poison_pill", "lat": 31.237267, "lon": 121.545829, "reason": "out_of_range", "ts": 1699999482}
+{"driver_id": "d015", "event": "gps_poison_pill", "lat": 31.223405, "lon": 121.532962, "reason": "stale_timestamp", "ts": 1699999445}
+{"driver_id": "d016", "event": "gps_poison_pill", "lat": null, "lon": 121.466622, "reason": "nan_coordinate", "ts": 1699999408}
+{"driver_id": "d017", "event": "gps_poison_pill", "lat": 31.289357, "lon": 121.505852, "reason": "null_island", "ts": 1699999371}
+{"driver_id": "d018", "event": "gps_poison_pill", "lat": 31.283728, "lon": 121.465061, "reason": "out_of_range", "ts": 1699999334}
+{"driver_id": "d019", "event": "gps_poison_pill", "lat": 31.287471, "lon": 121.479947, "reason": "stale_timestamp", "ts": 1699999297}
+{"driver_id": "d020", "event": "gps_poison_pill", "lat": null, "lon": 121.486363, "reason": "nan_coordinate", "ts": 1699999260}
+{"driver_id": "d021", "event": "gps_poison_pill", "lat": 31.285359, "lon": 121.546742, "reason": "null_island", "ts": 1699999223}
+{"driver_id": "d022", "event": "gps_poison_pill", "lat": 31.24952, "lon": 121.526687, "reason": "out_of_range", "ts": 1699999186}
+{"driver_id": "d023", "event": "gps_poison_pill", "lat": 31.29956, "lon": 121.488013, "reason": "stale_timestamp", "ts": 1699999149}
+{"driver_id": "d000", "event": "ghost_driver", "heartbeat_age_s": 400, "ts": 1700000000}
+{"driver_id": "d001", "event": "ghost_driver", "heartbeat_age_s": 401, "ts": 1699999947}
+{"driver_id": "d002", "event": "ghost_driver", "heartbeat_age_s": 402, "ts": 1699999894}
+{"driver_id": "d003", "event": "ghost_driver", "heartbeat_age_s": 403, "ts": 1699999841}
+{"driver_id": "d004", "event": "ghost_driver", "heartbeat_age_s": 404, "ts": 1699999788}
+{"driver_id": "d005", "event": "ghost_driver", "heartbeat_age_s": 405, "ts": 1699999735}
+{"driver_id": "d006", "event": "ghost_driver", "heartbeat_age_s": 406, "ts": 1699999682}
+{"driver_id": "d007", "event": "ghost_driver", "heartbeat_age_s": 407, "ts": 1699999629}
+{"code": 409, "event": "dispatch_contention", "trip_id": "t0000", "ts": 1700000000}
+{"code": 409, "event": "dispatch_contention", "trip_id": "t0000", "ts": 1699999939}
+{"code": 409, "event": "dispatch_contention", "trip_id": "t0000", "ts": 1699999878}
+{"code": 409, "event": "dispatch_contention", "trip_id": "t0000", "ts": 1699999817}
+{"code": 409, "event": "dispatch_contention", "trip_id": "t0000", "ts": 1699999756}
+{"code": 409, "event": "dispatch_contention", "trip_id": "t0000", "ts": 1699999695}
+{"event": "fare_retry_duplicate", "trip_id": "t0000", "ts": 1700000000}
+{"event": "fare_retry_duplicate", "trip_id": "t0001", "ts": 1699999929}
+{"event": "fare_retry_duplicate", "trip_id": "t0002", "ts": 1699999858}
+{"event": "fare_retry_duplicate", "trip_id": "t0003", "ts": 1699999787}
+{"event": "fare_retry_duplicate", "trip_id": "t0004", "ts": 1699999716}
+{"event": "fare_retry_duplicate", "trip_id": "t0005", "ts": 1699999645}
+{"drivers": 180, "event": "summary", "ghost_drivers": 60, "note": "sample lines above; summary counts are exact", "parallel_accepts": 16, "pings": 4000, "poison_pills": 800, "seed": 416983, "trips": 600}

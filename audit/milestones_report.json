@@ -1,0 +1,43 @@
+{
+  "dag_acyclic": true,
+  "milestones": [
+    {
+      "milestone": "m1",
+      "patch": null,
+      "patch_applied": true,
+      "target": "tests.test_outputs",
+      "expected_pass": false,
+      "actual_pass": false,
+      "ok": true
+    },
+    {
+      "milestone": "m2",
+      "patch": "checkpoints/m2/cumulative.patch",
+      "patch_applied": true,
+      "target": "tests.test_outputs.TestGps",
+      "expected_pass": true,
+      "actual_pass": true,
+      "ok": true
+    },
+    {
+      "milestone": "m3",
+      "patch": "checkpoints/m3/cumulative.patch",
+      "patch_applied": true,
+      "target": "tests.test_outputs.TestGrid",
+      "expected_pass": true,
+      "actual_pass": true,
+      "ok": true
+    },
+    {
+      "milestone": "m4",
+      "patch": "checkpoints/m4/cumulative.patch",
+      "patch_applied": true,
+      "target": "tests.test_outputs",
+      "expected_pass": true,
+      "actual_pass": true,
+      "ok": true
+    }
+  ],
+  "trace_entries": 5,
+  "all_ok": true
+}
