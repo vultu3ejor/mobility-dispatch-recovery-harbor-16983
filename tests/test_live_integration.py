@@ -62,7 +62,9 @@ def pg_query(sql, params=()):
     try:
         cursor = conn.cursor()
         cursor.execute(sql, params)
-        return cursor.fetchall()
+        # pg8000 fetchall returns a tuple of tuples. Normalize to a
+        # list of tuples so assertions compare one stable shape.
+        return [tuple(row) for row in cursor.fetchall()]
     finally:
         if cursor is not None:
             cursor.close()

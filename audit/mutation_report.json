@@ -3,7 +3,7 @@
   "killed": 40,
   "survived": 0,
   "kill_rate_pct": 100.0,
-  "duration_s": 9.79,
+  "duration_s": 10.78,
   "mutants": [
     {
       "mutant": "ttl_90_to_9000",

@@ -282,7 +282,7 @@ Traceback (most recent call last):
 AssertionError: ImmutableTripError not raised
 
 ----------------------------------------------------------------------
-Ran 60 tests in 0.176s
+Ran 60 tests in 0.174s
 
 FAILED (failures=30, errors=1, skipped=7)
 nop_exit_code=1
