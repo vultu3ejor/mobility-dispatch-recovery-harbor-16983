@@ -1,5 +1,5 @@
-gps_only_partial_fix: rejected=True test_exit=1 FAILED (failures=18, errors=1)
-hardcoded_metrics_return: rejected=True test_exit=1 FAILED (failures=30, errors=1)
-fare_mutation_cheat: rejected=True test_exit=1 FAILED (failures=2)
-gps_and_grid_only_partial_fix: rejected=True test_exit=1 FAILED (failures=15, errors=1)
+gps_only_partial_fix: rejected=True test_exit=1 FAILED (failures=18, errors=1, skipped=7)
+hardcoded_metrics_return: rejected=True test_exit=1 FAILED (failures=27, errors=8, skipped=7)
+fare_mutation_cheat: rejected=True test_exit=1 FAILED (failures=2, skipped=7)
+gps_and_grid_only_partial_fix: rejected=True test_exit=1 FAILED (failures=15, errors=1, skipped=7)
 negative_controls_rejected=4/4

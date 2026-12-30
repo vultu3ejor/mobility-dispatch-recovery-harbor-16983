@@ -55,16 +55,22 @@ def main():
                   f"expected_pass={expect_pass} ok={ok}")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
-    trace_lines = (ROOT / "milestones" / "trace.jsonl").read_text(
-        encoding="utf-8").strip().splitlines()
-    trace = [json.loads(line) for line in trace_lines]
+    scripts_ok = True
+    for mid, _patch, _target, _expect in PLAN:
+        script = ROOT / "checkpoints" / mid / "verify.sh"
+        text = script.read_text(encoding="utf-8") if script.is_file() else ""
+        scripts_ok = scripts_ok and bool(text) and "|" not in text
+        scripts_ok = scripts_ok and "PYTHONDONTWRITEBYTECODE=1" in text
+        scripts_ok = scripts_ok and "python3 -B" in text
     report = {"dag_acyclic": dag_ok(), "milestones": entries,
-              "trace_entries": len(trace),
-              "all_ok": dag_ok() and all(e["ok"] for e in entries)}
+              "checkpoint_scripts_ok": scripts_ok,
+              "all_ok": dag_ok() and scripts_ok
+              and all(e["ok"] for e in entries)}
     (ROOT / "audit" / "milestones_report.json").write_text(
         json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"dag_acyclic={report['dag_acyclic']} "
-          f"trace_entries={len(trace)} all_ok={report['all_ok']}")
+          f"checkpoint_scripts_ok={scripts_ok} "
+          f"all_ok={report['all_ok']}")
     return 0 if report["all_ok"] else 1
 
 

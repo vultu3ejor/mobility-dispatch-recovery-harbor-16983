@@ -1,13 +1,35 @@
 # Mobility dispatch recovery
 
-Scope boundary: fix four coupled modules in environment/app so the
-seeded outage recovers to lag 0, zero ghosts, zero deadlocks, zero
-double assignments, zero fare drift in cents and 100 percent immutable
-trip rows. Dependency footprint: Python 3.12 standard library only for
-the application logic. Postgres 16 is declared in compose with
-environment/db/schema.sql for the containerized layout. Timeline:
-M1 baseline, M2 GPS dead letter queue, M3 ghost reaper and surge,
-M4 canonical lock order and fare journal.
+Version: 3.0.0. Category: B4. Main language: Python.
+
+Scope boundary: fix the coupled recovery behavior in environment/app
+so the seeded outage recovers to lag 0, zero ghosts, zero deadlocks,
+zero double assignments, zero fare drift in cents and 100 percent
+immutable trip rows. Dependency footprint: Python 3.12 plus two
+pinned drivers in requirements.lock, pg8000 1.31.2 for Postgres and
+redis 5.2.1 for Redis. Timeline: M1 baseline, M2 GPS dead letter
+queue, M3 ghost reaper and surge, M4 canonical lock order and fare
+journal.
+
+## Runtime layout
+
+1. environment/app holds the business modules. main.py is the entry
+   point and service.py assembles the application.
+2. db/init/001_schema.sql is the single schema file. The db compose
+   service runs postgres:16.4-alpine and applies it at first start.
+3. The cache compose service runs redis:7.2-alpine. The api service
+   serves real TCP HTTP through ThreadingHTTPServer on port 8080.
+4. The solve service mounts only environment/app. The verify service
+   mounts the app, tests, fixtures and db/init, and runs the full
+   suite with REQUIRE_LIVE_INFRA=1 against db, cache and api.
+5. All services share one internal bridge network. Health checks use
+   pg_isready for db, redis-cli ping for cache, and GET /health for
+   api. GET /health probes Postgres with SELECT 1 through pg8000 and
+   Redis with PING through redis-py when those endpoints are set.
+6. When PGHOST is set, writes land in Postgres through pg8000.dbapi
+   with connections closed in finally blocks. When REDIS_HOST is set,
+   presence and lookup writes go to Redis through redis.Redis with
+   clients closed in finally blocks. Offline runs leave both unset.
 
 ## Incident symptoms
 
@@ -24,6 +46,7 @@ M4 canonical lock order and fare journal.
 
 Seeded outage size: 4000 pings, 180 drivers, 600 trips, seed 416983.
 The incident sample and counts are in environment/logs/incident.jsonl.
+The scenario numbers are in fixtures/scenario.json.
 
 ## Required behavior
 
@@ -66,10 +89,28 @@ surge_example, deadlocks, double_assigned, dispatch_accepted,
 dispatch_conflicts, trips, fare_drift_cents, immutable_pct and
 journal_entries.
 
+## HTTP contract
+
+1. GET /health returns status ok plus lag, dlq_count, ghost_count
+   and the Postgres and Redis probe results.
+2. POST /api/v1/gps/ingest returns 200 for an accepted ping and 422
+   with a reason for a quarantined ping. Accepted pings persist to
+   gps_events and quarantined pings persist to gps_dlq when PGHOST
+   is set.
+3. POST /api/v1/drivers/heartbeat registers a driver, upserts the
+   drivers row, and writes Redis presence with a TTL plus cell set
+   membership when REDIS_HOST is set.
+4. POST /api/v1/grid/reap reaps ghost drivers and clears their
+   database rows and Redis presence.
+5. POST /api/v1/trips/accept returns 200 once and 409 on contention.
+   The winning assignment persists to the assignments table.
+6. POST /api/v1/fares/reconcile takes an Idempotency-Key header,
+   posts once per key, and persists trip and journal rows.
+7. POST /api/v1/fares/quote returns an itemized quote in cents.
+8. GET /api/v1/metrics returns counters, state and infra probes.
+
 ## Non-goals
 
 1. No live GPS fleet, no production cluster, no cloud account.
 2. No real rider or driver data. All data is synthetic, seed 416983.
-3. No web framework. The module API above is the contract; HTTP
-   status codes appear as result codes only.
-4. No extra sweeps beyond the seeded outage and the stated tests.
+3. No extra sweeps beyond the seeded outage and the stated tests.

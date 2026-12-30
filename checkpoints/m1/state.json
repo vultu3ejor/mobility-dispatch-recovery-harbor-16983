@@ -1,6 +1,6 @@
 {
   "milestone": "m1",
-  "description": "Degraded baseline. All four outage modes present.",
+  "description": "Starting baseline. Seeded outage present in full.",
   "modules_fixed": [],
   "expected_metrics": {
     "lag": 4000,

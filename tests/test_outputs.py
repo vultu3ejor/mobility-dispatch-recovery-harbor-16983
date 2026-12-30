@@ -337,5 +337,111 @@ class TestNegative(unittest.TestCase):
             fares.reconcile("nope", 100, "key-x")
 
 
+class TestSupportModules(unittest.TestCase):
+    def test_geo_and_fare_math(self):
+        from fare_math import format_cents, parse_cents, quote_cents
+        from fare_math import split_cents
+        from geo_math import bearing_deg, cell_neighbors, haversine_km
+        self.assertAlmostEqual(haversine_km(31.23, 121.47, 31.23, 121.47),
+                               0.0, places=9)
+        self.assertGreater(haversine_km(31.23, 121.47, 31.30, 121.55), 5.0)
+        self.assertTrue(0.0 <= bearing_deg(31.23, 121.47, 31.30, 121.55)
+                        < 360.0)
+        self.assertEqual(len(cell_neighbors((3123, 12147))), 8)
+        quote = quote_cents(10.0, 20.0, surge=1.5)
+        self.assertEqual(quote["subtotal_cents"], 3290)
+        self.assertEqual(quote["total_cents"], 5025)
+        self.assertEqual(sum(split_cents(1000, 3)), 1000)
+        self.assertEqual(parse_cents(format_cents(12345)), 12345)
+        self.assertEqual(format_cents(-250), "-2.50")
+
+    def test_serialization_and_event_log(self):
+        from event_log import EventLog
+        from serialization import canonical_json, digest_payload
+        from serialization import sanitize_for_json
+        cleaned = sanitize_for_json({"lat": float("nan"),
+                                     "lon": float("inf")})
+        self.assertEqual(cleaned, {"lat": "NaN", "lon": "Infinity"})
+        self.assertEqual(canonical_json({"b": 1, "a": 2}),
+                         '{"a":2,"b":1}')
+        self.assertEqual(len(digest_payload({"a": 1})), 64)
+        log = EventLog()
+        log.append("one", {"n": 1}, ts=NOW)
+        log.append("two", {"n": 2}, ts=NOW)
+        self.assertTrue(log.verify_chain())
+        self.assertEqual(log.counts_by_kind(), {"one": 1, "two": 1})
+
+    def test_config_metrics_retry_validation(self):
+        from config import settings_from_env
+        from metrics import CounterRegistry, Distribution
+        from retry_policy import BackoffPolicy, classify_error
+        from validation import ShapeError, header_value, require_fields
+        settings = settings_from_env({"PGHOST": "db", "REDIS_HOST": "cache",
+                                      "REQUIRE_LIVE_INFRA": "1"})
+        self.assertTrue(settings.pg_configured)
+        self.assertTrue(settings.redis_configured)
+        self.assertTrue(settings.require_live_infra)
+        offline = settings_from_env({})
+        self.assertFalse(offline.pg_configured)
+        counters = CounterRegistry()
+        counters.increment("hits", route="/health")
+        counters.increment("hits", route="/health")
+        self.assertEqual(counters.total_for("hits"), 2)
+        dist = Distribution("ms")
+        for value in (10, 20, 30, 40):
+            dist.observe(value)
+        self.assertEqual(dist.summary()["count"], 4)
+        policy = BackoffPolicy()
+        self.assertEqual(policy.schedule_ms(), [100, 200, 400, 800])
+        self.assertEqual(classify_error(TimeoutError("timed out")),
+                         "connect_timeout")
+        self.assertEqual(header_value({"Idempotency-Key": "k"},
+                                      "idempotency-key"), "k")
+        with self.assertRaises(ShapeError):
+            require_fields({}, ("driver_id",))
+
+    def test_unconfigured_stores_report_plainly(self):
+        from cache_store import RedisCache
+        from config import settings_from_env
+        from db_store import PgStore
+        settings = settings_from_env({})
+        self.assertFalse(PgStore(settings).probe()["configured"])
+        cache = RedisCache(settings)
+        self.assertFalse(cache.probe()["configured"])
+        cache.remember_driver("d1", (3123, 12147), NOW)
+        self.assertEqual(cache.cell_members((3123, 12147)), ["d1"])
+        self.assertGreater(cache.ttl("driver:d1:presence"), 0)
+        cache.forget_driver("d1", (3123, 12147))
+        self.assertEqual(cache.cell_members((3123, 12147)), [])
+
+    def test_http_quote_metrics_and_health_shape(self):
+        from http_api import DispatchHttpApi
+        api = DispatchHttpApi(now=NOW)
+        code, body = api.handle("GET", "/health")
+        self.assertEqual(code, 200)
+        self.assertIn("postgres", body)
+        self.assertIn("redis", body)
+        code, quote = api.handle(
+            "POST", "/api/v1/fares/quote",
+            {"lat": 31.23, "lon": 121.47, "dest_lat": 31.30,
+             "dest_lon": 121.55, "demand": 5})
+        self.assertEqual(code, 200)
+        self.assertGreater(quote["total_cents"], 0)
+        self.assertGreater(quote["distance_km"], 0)
+        code, metrics_body = api.handle("GET", "/api/v1/metrics")
+        self.assertEqual(code, 200)
+        self.assertGreaterEqual(len(metrics_body["modules"]), 14)
+        code, body = api.handle("POST", "/api/v1/trips/accept", {})
+        self.assertEqual(code, 400)
+
+    def test_module_inventory_covers_tree(self):
+        import pathlib as _pathlib
+        from service import module_inventory
+        stems = {p.stem for p in _pathlib.Path(APP_DIR).glob("*.py")}
+        inventory = set(module_inventory()) | {"main", "service"}
+        self.assertEqual(stems - inventory, set())
+        self.assertGreaterEqual(len(stems), 14)
+
+
 if __name__ == "__main__":
     unittest.main()

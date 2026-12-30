@@ -1,76 +1,73 @@
-import json
-from http.server import BaseHTTPRequestHandler, HTTPServer
+"""TCP HTTP front end for the dispatch application.
 
-from dispatch_api import DispatchApi
-from fare_reconciler import FareReconciler, ImmutableTripError
-from gps_ingestor import GpsIngestor
-from spatial_grid import SpatialGrid
+The server is a ThreadingHTTPServer. It owns sockets and JSON
+framing only. Routing and domain behavior come from an application
+object injected by main, or built lazily on first use through a
+delayed import of the composition root. Either way the serving
+path runs the current application modules, never a private copy.
+"""
+
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+from serialization import encode_json_body, parse_json_body
 
 
 class DispatchHttpApi:
-    # Thin HTTP shaped adapter over the four recovery modules. Routing
-    # is a pure function of method, path, body and headers so tests can
-    # exercise it without a socket. serve() binds it to http.server.
+    """Adapter with the handle(method, path, body, headers) shape."""
 
-    def __init__(self, now=1700000000):
-        self.ingestor = GpsIngestor(now=now)
-        self.grid = SpatialGrid()
-        self.dispatch = DispatchApi()
-        self.fares = FareReconciler()
+    def __init__(self, now=1700000000, app=None, handler=None):
         self.now = now
+        self._app = app
+        self._handler = handler
+
+    @property
+    def app(self):
+        if self._app is None:
+            from service import build_application
+            self._app = build_application(now=self.now)
+        return self._app
+
+    @property
+    def ingestor(self):
+        return self.app.ingestor
+
+    @property
+    def grid(self):
+        return self.app.grid
+
+    @property
+    def dispatch(self):
+        return self.app.dispatch
+
+    @property
+    def fares(self):
+        return self.app.fares
 
     def handle(self, method, path, body=None, headers=None):
-        body = body or {}
-        headers = headers or {}
-        if method == "GET" and path == "/health":
-            return 200, {"status": "ok", "lag": self.ingestor.lag,
-                         "dlq_count": len(self.ingestor.dlq),
-                         "ghost_count": self.grid.ghost_count(self.now)}
-        if method == "POST" and path == "/api/v1/gps/ingest":
-            result = self.ingestor.ingest(body)
-            return result["code"], result
-        if method == "POST" and path == "/api/v1/drivers/heartbeat":
-            self.grid.register(body["driver_id"], body["lat"],
-                               body["lon"], body["ts"])
-            return 200, {"status": "registered",
-                         "driver_id": body["driver_id"]}
-        if method == "POST" and path == "/api/v1/grid/reap":
-            reaped = self.grid.reap_ghosts(body.get("now", self.now))
-            return 200, {"reaped": reaped,
-                         "ghost_count": self.grid.ghost_count(self.now)}
-        if method == "POST" and path == "/api/v1/trips/accept":
-            result = self.dispatch.accept(body["driver_id"],
-                                          body["trip_id"])
-            return result["code"], result
-        if method == "POST" and path == "/api/v1/fares/reconcile":
-            key = headers.get("Idempotency-Key") or body.get(
-                "idempotency_key")
-            if not key:
-                return 400, {"status": "missing_idempotency_key"}
-            if body["trip_id"] not in self.fares.trips:
-                self.fares.register_trip(body["trip_id"],
-                                         body["amount_cents"])
-            result = self.fares.reconcile(body["trip_id"],
-                                          body["amount_cents"], key)
-            result = dict(result, drift_cents=self.fares.drift_cents())
-            return result["code"], result
-        return 404, {"status": "not_found", "path": path}
+        if self._handler is not None:
+            return self._handler(method, path, body or {}, headers or {})
+        return self.app.handle(method, path, body or {}, headers or {})
 
 
-def serve(port=8080):
-    api = DispatchHttpApi()
+def make_handler(api):
+    """Build a request handler class bound to one api adapter."""
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
         def _reply(self, method):
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length else b"{}"
             try:
-                body = json.loads(raw or b"{}")
-            except json.JSONDecodeError:
+                body = parse_json_body(raw)
+            except (ValueError, UnicodeDecodeError):
                 body = {}
-            code, payload = api.handle(
-                method, self.path, body, dict(self.headers))
-            data = json.dumps(payload).encode("utf-8")
+            path = urlparse(self.path).path
+            code, payload = api.handle(method, path, body,
+                                       dict(self.headers))
+            data = encode_json_body(payload)
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -83,10 +80,31 @@ def serve(port=8080):
         def do_POST(self):
             self._reply("POST")
 
+        def do_PUT(self):
+            self._reply("PUT")
+
+        def do_DELETE(self):
+            self._reply("DELETE")
+
         def log_message(self, *args):
             pass
 
-    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    return Handler
+
+
+def build_server(port=8080, host="0.0.0.0", app=None, handler=None):
+    """Create a ThreadingHTTPServer without starting its loop."""
+    api = DispatchHttpApi(app=app, handler=handler)
+    return ThreadingHTTPServer((host, port), make_handler(api))
+
+
+def serve(port=8080, host="0.0.0.0", app=None, handler=None):
+    """Serve forever. Main injects the application it assembled."""
+    server = build_server(port=port, host=host, app=app, handler=handler)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
 
 
 if __name__ == "__main__":

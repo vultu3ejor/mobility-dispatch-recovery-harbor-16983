@@ -1,9 +1,9 @@
 compliance scan
-files_scanned=55
+files_scanned=72
 secret_pattern_hits=0
 copyleft_dependency_hits=0
 excluded: .git, audit/compliance_scan.txt, audit/SHA256SUMS,
-bytecode caches. Scanner patterns are assembled at runtime
-so the scanner source carries no literal secret or copyleft
-dependency declaration.
-runtime_dependencies=none (Python standard library only)
+audit/spdx_inventory.json, bytecode caches. Scanner patterns
+are assembled at runtime so the scanner source carries no
+literal secret or copyleft dependency declaration.
+runtime_dependencies=pg8000==1.31.2, redis==5.2.1

@@ -1,6 +1,6 @@
 {
   "milestone": "m4",
-  "description": "Lock order and fare journal landed. Full SLO set met.",
+  "description": "Full recovery landed, including lock order and fare journal.",
   "modules_fixed": [
     "gps_ingestor.py",
     "spatial_grid.py",

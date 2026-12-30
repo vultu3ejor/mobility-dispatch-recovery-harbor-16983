@@ -2,7 +2,7 @@
   "milestones": [
     {
       "id": "m1",
-      "title": "Degraded baseline and seeded outage",
+      "title": "Starting baseline and seeded outage",
       "depends_on": [],
       "checkpoint": "checkpoints/m1"
     },

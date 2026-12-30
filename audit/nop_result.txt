@@ -1,4 +1,4 @@
-FFFFF.F.F.EFFFF.FFFFFFFFF.F.FFFFF..FF.F....F
+FFFFF.F.F.EFFFF.FFFFFFFFF.F.FFFFF..FF.F.............Fsssssss
 ======================================================================
 ERROR: test_overcharge_compensated_down (tests.test_outputs.TestFare.test_overcharge_compensated_down)
 ----------------------------------------------------------------------
@@ -277,12 +277,12 @@ AssertionError: 0 != 800
 FAIL: test_trip_mutation_and_deletion_cheats_rejected (tests.test_anti_cheat.TestAntiCheat.test_trip_mutation_and_deletion_cheats_rejected)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_anti_cheat.py", line 48, in test_trip_mutation_and_deletion_cheats_rejected
+  File "/home/hatch/work/mobility_dispatch_recovery_harbor_16983/tests/test_anti_cheat.py", line 98, in test_trip_mutation_and_deletion_cheats_rejected
     with self.assertRaises(ImmutableTripError):
 AssertionError: ImmutableTripError not raised
 
 ----------------------------------------------------------------------
-Ran 44 tests in 0.087s
+Ran 60 tests in 0.176s
 
-FAILED (failures=30, errors=1)
+FAILED (failures=30, errors=1, skipped=7)
 nop_exit_code=1

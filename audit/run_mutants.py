@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from _common import ENV, ROOT, apply_patch, fresh_copy
@@ -38,37 +39,50 @@ MUTANTS = [
     ("mutate_allowed", "fare_reconciler.py", "    def mutate_trip(self, trip_id, amount_cents):\n        raise ImmutableTripError(\"trip rows are immutable\")", "    def mutate_trip(self, trip_id, amount_cents):\n        self.trips[trip_id][\"amount_cents\"] = amount_cents", "tests.test_outputs.TestFare"),
     ("delete_allowed", "fare_reconciler.py", "    def delete_trip(self, trip_id):\n        raise ImmutableTripError(\"trip rows are immutable\")", "    def delete_trip(self, trip_id):\n        del self.trips[trip_id]", "tests.test_outputs.TestFare"),
     ("reregister_allowed", "fare_reconciler.py", "        if trip_id in self.trips:\n            raise ImmutableTripError(f\"trip {trip_id} already registered\")", "        if False:\n            raise ImmutableTripError(f\"trip {trip_id} already registered\")", "tests.test_outputs.TestFare"),
+    ("surge_ratio2_boundary", "spatial_grid.py", "if ratio <= 2.0:", "if ratio < 2.0:", "tests.test_outputs.TestGrid"),
+    ("surge_ratio5_boundary", "spatial_grid.py", "if ratio <= 5.0:", "if ratio < 5.0:", "tests.test_outputs.TestGrid"),
+    ("missing_field_reason_swapped", "gps_ingestor.py", "return self._reject(ping, \"missing_field\")", "return self._reject(ping, \"malformed_ping\")", "tests.test_outputs.TestGps"),
+    ("batch_quarantine_count_wrong", "gps_ingestor.py", "if r[\"status\"] == \"quarantined\")", "if r[\"status\"] == \"accepted\")", "tests.test_outputs.TestGps"),
+    ("busy_driver_check_removed", "dispatch_api.py", "if trip_id in self.assigned or driver_id in self.busy_drivers:", "if trip_id in self.assigned:", "tests.test_outputs.TestDispatch"),
+    ("duplicate_posted_cents_nonzero", "fare_reconciler.py", "return {\"status\": \"duplicate\", \"code\": 200, \"posted_cents\": 0}", "return {\"status\": \"duplicate\", \"code\": 200, \"posted_cents\": 1}", "tests.test_outputs.TestFare"),
+    ("compensation_sign_flipped", "fare_reconciler.py", "diff = trip_amount - amount_cents", "diff = amount_cents - trip_amount", "tests.test_outputs.TestFare"),
+    ("health_always_degraded", "health.py", "return 200 if infra[\"ok\"] else 503", "return 503", "tests.test_outputs.TestSupportModules"),
+    ("quote_per_km_zeroed", "fare_math.py", "PER_KM_CENTS = 185", "PER_KM_CENTS = 0", "tests.test_outputs.TestSupportModules"),
+    ("earth_radius_shrunk", "geo_math.py", "EARTH_RADIUS_KM = 6371.0088", "EARTH_RADIUS_KM = 637.10088", "tests.test_outputs.TestSupportModules"),
+    ("event_hash_constant", "event_log.py", "entry[\"hash\"] = digest_payload(entry)", "entry[\"hash\"] = \"constant\"", "tests.test_outputs.TestSupportModules"),
+    ("presence_ttl_zeroed", "cache_store.py", "PRESENCE_TTL_S = 120", "PRESENCE_TTL_S = 0", "tests.test_outputs.TestSupportModules"),
 ]
+
+
+def run_one(mutant):
+    name, filename, old, new, target = mutant
+    tmp, work = fresh_copy()
+    try:
+        applied = apply_patch(work, "solution/reference.patch")
+        if applied.returncode != 0:
+            return {"mutant": name, "status": "error",
+                    "detail": "reference patch failed"}
+        path = work / "environment" / "app" / filename
+        text = path.read_text(encoding="utf-8")
+        if old not in text:
+            return {"mutant": name, "status": "error",
+                    "detail": "pattern not found, no-op mutant"}
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+        env = dict(ENV, HARBOR_APP_DIR=str(work / "environment" / "app"))
+        proc = subprocess.run([sys.executable, "-m", "unittest", target],
+                              cwd=work, capture_output=True, text=True,
+                              env=env, timeout=120)
+        status = "killed" if proc.returncode != 0 else "survived"
+        return {"mutant": name, "file": filename, "status": status,
+                "test_target": target, "test_exit": proc.returncode}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main():
     started = time.time()
-    results = []
-    for name, filename, old, new, target in MUTANTS:
-        tmp, work = fresh_copy()
-        try:
-            applied = apply_patch(work, "solution/reference.patch")
-            if applied.returncode != 0:
-                results.append({"mutant": name, "status": "error",
-                                "detail": "reference patch failed"})
-                continue
-            path = work / "environment" / "app" / filename
-            text = path.read_text(encoding="utf-8")
-            if old not in text:
-                results.append({"mutant": name, "status": "error",
-                                "detail": "pattern not found, no-op mutant"})
-                continue
-            path.write_text(text.replace(old, new, 1), encoding="utf-8")
-            env = dict(ENV, HARBOR_APP_DIR=str(work / "environment" / "app"))
-            proc = subprocess.run([sys.executable, "-m", "unittest", target],
-                                  cwd=work, capture_output=True, text=True,
-                                  env=env, timeout=120)
-            status = "killed" if proc.returncode != 0 else "survived"
-            results.append({"mutant": name, "file": filename,
-                            "status": status, "test_target": target,
-                            "test_exit": proc.returncode})
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(run_one, MUTANTS))
     killed = sum(1 for r in results if r["status"] == "killed")
     total = len(results)
     report = {"total_mutants": total, "killed": killed,
@@ -84,7 +98,7 @@ def main():
     for r in results:
         if r["status"] != "killed":
             print("NOT KILLED:", r)
-    return 0 if total >= 24 and report["kill_rate_pct"] >= 85 else 1
+    return 0 if total >= 30 and report["kill_rate_pct"] >= 95 else 1
 
 
 if __name__ == "__main__":

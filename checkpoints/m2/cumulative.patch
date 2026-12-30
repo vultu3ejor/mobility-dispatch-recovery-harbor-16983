@@ -1,65 +1,76 @@
+diff --git a/environment/app/gps_ingestor.py b/environment/app/gps_ingestor.py
+index a81acf5..f018d07 100644
 --- a/environment/app/gps_ingestor.py
 +++ b/environment/app/gps_ingestor.py
-@@ -1,7 +1,13 @@
+@@ -5,12 +5,15 @@ grid. Intake counts accepted pings, keeps a dead letter list for
+ operational review, and reports queue lag to the health endpoint.
+ """
+ 
 +import math
-+
+ import threading
+ 
+ from metrics import CounterRegistry
+ from timeutil import bucket_counts
+ 
+ DEFAULT_NOW = 1700000000
 +STALE_AFTER_S = 300
 +FUTURE_SKEW_S = 60
-+
-+
- class GpsIngestor:
--    # Degraded baseline. Every ping is accepted as given. There is no
--    # validation and no dead letter queue, so poison pills flow straight
--    # into the spatial grid and the queue never drains cleanly.
-+    # Validates GPS pings. Poison pills go to the DLQ with a reason code
-+    # and a 422 style result. Valid pings drain immediately, so lag is 0
-+    # after every batch and ingestion never raises on bad coordinates.
  
-     def __init__(self, now=1700000000):
-         self.now = now
-@@ -13,16 +19,42 @@
+ 
+ class GpsIngestor:
+@@ -28,18 +31,52 @@ class GpsIngestor:
      def lag(self):
          return len(self.queue)
  
 +    def _reject(self, ping, reason):
-+        entry = {"ping": ping, "reason": reason, "code": 422}
-+        self.dlq.append(entry)
++        self.dlq.append({"ping": ping, "reason": reason, "code": 422})
++        self.counters.increment("gps_ingested", outcome="quarantined")
 +        return {"status": "quarantined", "code": 422, "reason": reason}
 +
      def ingest(self, ping):
-+        if not isinstance(ping, dict):
-+            return self._reject(ping, "malformed_ping")
-+        lat = ping.get("lat")
-+        lon = ping.get("lon")
-+        ts = ping.get("ts")
-+        if lat is None or lon is None or ts is None:
-+            return self._reject(ping, "missing_field")
-+        if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
-+            return self._reject(ping, "malformed_ping")
-+        if not math.isfinite(lat) or not math.isfinite(lon):
-+            return self._reject(ping, "nan_coordinate")
-+        if lat == 0.0 and lon == 0.0:
-+            return self._reject(ping, "null_island")
-+        if lat < -90.0 or lat > 90.0:
-+            return self._reject(ping, "out_of_range")
-+        if lon < -180.0 or lon > 180.0:
-+            return self._reject(ping, "out_of_range")
-+        if self.now - ts > STALE_AFTER_S:
-+            return self._reject(ping, "stale_timestamp")
-+        if ts - self.now > FUTURE_SKEW_S:
-+            return self._reject(ping, "stale_timestamp")
-         self.queue.append(ping)
--        self.accepted.append(ping)
-+        self.accepted.append(self.queue.pop(0))
-         return {"status": "accepted", "code": 200, "reason": None}
+         with self._lock:
++            if not isinstance(ping, dict):
++                return self._reject(ping, "malformed_ping")
++            lat = ping.get("lat")
++            lon = ping.get("lon")
++            ts = ping.get("ts")
++            if lat is None or lon is None or ts is None:
++                return self._reject(ping, "missing_field")
++            if isinstance(lat, bool) or isinstance(lon, bool):
++                return self._reject(ping, "malformed_ping")
++            if not isinstance(lat, (int, float)):
++                return self._reject(ping, "malformed_ping")
++            if not isinstance(lon, (int, float)):
++                return self._reject(ping, "malformed_ping")
++            if not isinstance(ts, (int, float)) or isinstance(ts, bool):
++                return self._reject(ping, "malformed_ping")
++            if not math.isfinite(lat) or not math.isfinite(lon):
++                return self._reject(ping, "nan_coordinate")
++            if lat == 0.0 and lon == 0.0:
++                return self._reject(ping, "null_island")
++            if lat < -90.0 or lat > 90.0:
++                return self._reject(ping, "out_of_range")
++            if lon < -180.0 or lon > 180.0:
++                return self._reject(ping, "out_of_range")
++            if self.now - ts > STALE_AFTER_S:
++                return self._reject(ping, "stale_timestamp")
++            if ts - self.now > FUTURE_SKEW_S:
++                return self._reject(ping, "stale_timestamp")
+             self.queue.append(ping)
+-            self.accepted.append(ping)
++            self.accepted.append(self.queue.pop(0))
+             self.counters.increment("gps_ingested", outcome="accepted")
+             return {"status": "accepted", "code": 200, "reason": None}
  
      def ingest_batch(self, pings):
-         results = [self.ingest(p) for p in pings]
+         results = [self.ingest(ping) for ping in pings]
          return {
 -            "accepted": len(results),
 -            "quarantined": 0,
-+            "accepted": sum(1 for r in results if r["status"] == "accepted"),
-+            "quarantined": sum(1 for r in results if r["status"] == "quarantined"),
++            "accepted": sum(1 for r in results
++                            if r["status"] == "accepted"),
++            "quarantined": sum(1 for r in results
++                               if r["status"] == "quarantined"),
              "lag": self.lag,
              "dlq_count": len(self.dlq),
          }

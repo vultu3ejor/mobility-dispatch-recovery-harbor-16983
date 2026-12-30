@@ -26,7 +26,8 @@ def apply_patch(work, patch_rel):
     return proc
 
 
-def run_tests(work, targets=("tests.test_outputs", "tests.test_anti_cheat")):
+def run_tests(work, targets=("tests.test_outputs", "tests.test_anti_cheat",
+                      "tests.test_live_integration")):
     env = dict(ENV, HARBOR_APP_DIR=str(work / "environment" / "app"))
     proc = subprocess.run(
         [sys.executable, "-m", "unittest", *targets],

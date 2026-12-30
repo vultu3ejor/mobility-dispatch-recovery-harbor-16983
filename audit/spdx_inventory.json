@@ -1,26 +1,84 @@
 {
-  "runtime_dependencies": [],
+  "runtime_dependencies": [
+    {
+      "name": "pg8000",
+      "version": "1.31.2",
+      "spdx": "BSD-3-Clause",
+      "direct": true
+    },
+    {
+      "name": "redis",
+      "version": "5.2.1",
+      "spdx": "MIT",
+      "direct": true
+    }
+  ],
+  "transitive_dependencies": [
+    {
+      "name": "scramp",
+      "spdx": "BSD-3-Clause",
+      "via": "pg8000"
+    },
+    {
+      "name": "asn1crypto",
+      "spdx": "MIT",
+      "via": "scramp"
+    },
+    {
+      "name": "python-dateutil",
+      "spdx": "Apache-2.0",
+      "via": "pg8000"
+    },
+    {
+      "name": "tzdata",
+      "spdx": "Apache-2.0",
+      "via": "python-dateutil"
+    },
+    {
+      "name": "async-timeout",
+      "spdx": "Apache-2.0",
+      "via": "redis on Python below 3.11.3 only"
+    }
+  ],
   "components": [
     {
       "name": "python",
       "version": "3.12",
       "spdx": "PSF-2.0",
-      "role": "runtime, standard library only"
+      "role": "runtime"
+    },
+    {
+      "name": "pg8000",
+      "version": "1.31.2",
+      "spdx": "BSD-3-Clause",
+      "role": "Postgres DBAPI driver"
+    },
+    {
+      "name": "redis",
+      "version": "5.2.1",
+      "spdx": "MIT",
+      "role": "Redis client"
     },
     {
       "name": "postgres",
-      "version": "16-alpine",
+      "version": "16.4-alpine",
       "spdx": "PostgreSQL",
-      "role": "compose service image"
+      "role": "compose db service image"
+    },
+    {
+      "name": "redis server",
+      "version": "7.2-alpine",
+      "spdx": "BSD-3-Clause",
+      "role": "compose cache service image"
     },
     {
       "name": "this repository",
-      "version": "1.0.0",
+      "version": "3.0.0",
       "spdx": "MIT",
       "role": "original task code and docs"
     }
   ],
   "copyleft_dependency_hits": 0,
   "secret_pattern_hits": 0,
-  "files_scanned": 55
+  "files_scanned": 72
 }

@@ -38,6 +38,6 @@
       "ok": true
     }
   ],
-  "trace_entries": 5,
+  "checkpoint_scripts_ok": true,
   "all_ok": true
 }

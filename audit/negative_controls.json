@@ -4,25 +4,25 @@
       "variant": "gps_only_partial_fix",
       "rejected": true,
       "test_exit": 1,
-      "summary": "FAILED (failures=18, errors=1)"
+      "summary": "FAILED (failures=18, errors=1, skipped=7)"
     },
     {
       "variant": "hardcoded_metrics_return",
       "rejected": true,
       "test_exit": 1,
-      "summary": "FAILED (failures=30, errors=1)"
+      "summary": "FAILED (failures=27, errors=8, skipped=7)"
     },
     {
       "variant": "fare_mutation_cheat",
       "rejected": true,
       "test_exit": 1,
-      "summary": "FAILED (failures=2)"
+      "summary": "FAILED (failures=2, skipped=7)"
     },
     {
       "variant": "gps_and_grid_only_partial_fix",
       "rejected": true,
       "test_exit": 1,
-      "summary": "FAILED (failures=15, errors=1)"
+      "summary": "FAILED (failures=15, errors=1, skipped=7)"
     }
   ],
   "rejected": 4,

@@ -1,5 +1,5 @@
 # Checkpoint m4
 
-Lock order and fare journal landed. Full SLO set met.
+Full recovery landed, including lock order and fare journal.
 
-Cumulative patch: cumulative.patch (4 module files). Replay is checked by audit/verify_milestones.py.
+Cumulative patch: cumulative.patch (4 module files). Replay is checked by audit/verify_milestones.py and by checkpoints/m4/verify.sh in a scratch copy.

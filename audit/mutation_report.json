@@ -1,9 +1,9 @@
 {
-  "total_mutants": 28,
-  "killed": 28,
+  "total_mutants": 40,
+  "killed": 40,
   "survived": 0,
   "kill_rate_pct": 100.0,
-  "duration_s": 3.47,
+  "duration_s": 9.79,
   "mutants": [
     {
       "mutant": "ttl_90_to_9000",
@@ -199,6 +199,90 @@
       "file": "fare_reconciler.py",
       "status": "killed",
       "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    },
+    {
+      "mutant": "surge_ratio2_boundary",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "surge_ratio5_boundary",
+      "file": "spatial_grid.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGrid",
+      "test_exit": 1
+    },
+    {
+      "mutant": "missing_field_reason_swapped",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "batch_quarantine_count_wrong",
+      "file": "gps_ingestor.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestGps",
+      "test_exit": 1
+    },
+    {
+      "mutant": "busy_driver_check_removed",
+      "file": "dispatch_api.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestDispatch",
+      "test_exit": 1
+    },
+    {
+      "mutant": "duplicate_posted_cents_nonzero",
+      "file": "fare_reconciler.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    },
+    {
+      "mutant": "compensation_sign_flipped",
+      "file": "fare_reconciler.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestFare",
+      "test_exit": 1
+    },
+    {
+      "mutant": "health_always_degraded",
+      "file": "health.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestSupportModules",
+      "test_exit": 1
+    },
+    {
+      "mutant": "quote_per_km_zeroed",
+      "file": "fare_math.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestSupportModules",
+      "test_exit": 1
+    },
+    {
+      "mutant": "earth_radius_shrunk",
+      "file": "geo_math.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestSupportModules",
+      "test_exit": 1
+    },
+    {
+      "mutant": "event_hash_constant",
+      "file": "event_log.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestSupportModules",
+      "test_exit": 1
+    },
+    {
+      "mutant": "presence_ttl_zeroed",
+      "file": "cache_store.py",
+      "status": "killed",
+      "test_target": "tests.test_outputs.TestSupportModules",
       "test_exit": 1
     }
   ]

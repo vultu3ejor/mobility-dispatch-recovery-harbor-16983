@@ -1,6 +1,6 @@
 {
   "milestone": "m3",
-  "description": "Ghost reaper and surge landed. Zero ghosts after sweep.",
+  "description": "GPS intake, ghost reaper and exact surge landed.",
   "modules_fixed": [
     "gps_ingestor.py",
     "spatial_grid.py"

@@ -3,24 +3,29 @@ category: B4
 domain: maps-and-mobility
 task_type: fault-diagnosis-and-recovery
 difficulty: hard
-version: 1.0.0
+version: 3.0.0
 seed: 416983
-description: Recover a degraded ride-hailing spatial dispatch service hit by GPS poison pills, ghost drivers, lock order contention and duplicate fares.
+description: Recover a ride-hailing spatial dispatch service hit by GPS poison pills, ghost drivers, lock order contention and duplicate fares, with live Postgres, Redis and HTTP verification.
 timeouts:
   agent_seconds: 14400
-  verifier_seconds: 600
+  verifier_seconds: 900
 resources:
   cpus: 2
-  memory_mb: 1536
+  memory_mb: 2048
   disk_mb: 2048
 environment:
   dockerfile: Dockerfile
   compose: docker-compose.yml
-  network: offline
+  network: internal
+  services:
+    db: postgres:16.4-alpine
+    cache: redis:7.2-alpine
+    api: ThreadingHTTPServer on port 8080
 verifier:
-  command: bash audit/verify_all.sh
+  command: docker compose run --rm verify
   tests: tests/test_outputs.py
   anti_cheat_tests: tests/test_anti_cheat.py
+  live_tests: tests/test_live_integration.py
 solution:
   solve_script: solution/solve.sh
   reference_patch: solution/reference.patch

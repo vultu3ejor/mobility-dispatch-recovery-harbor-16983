@@ -1,6 +1,6 @@
 {
   "milestone": "m2",
-  "description": "GPS DLQ landed. Poison pills quarantined, lag 0.",
+  "description": "GPS validation and dead letter queue landed.",
   "modules_fixed": [
     "gps_ingestor.py"
   ],

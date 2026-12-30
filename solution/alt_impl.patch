@@ -1,177 +1,45 @@
---- a/environment/app/gps_ingestor.py
-+++ b/environment/app/gps_ingestor.py
-@@ -1,28 +1,58 @@
-+import math
-+
-+RULES = ("missing_field", "malformed_ping", "nan_coordinate",
-+         "null_island", "out_of_range", "stale_timestamp")
-+
-+
-+def _classify(ping, now):
-+    if not isinstance(ping, dict):
-+        return "malformed_ping"
-+    if any(ping.get(k) is None for k in ("lat", "lon", "ts")):
-+        return "missing_field"
-+    lat, lon, ts = ping["lat"], ping["lon"], ping["ts"]
-+    if isinstance(lat, bool) or isinstance(lon, bool):
-+        return "malformed_ping"
-+    if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
-+        return "malformed_ping"
-+    checks = [
-+        (not (math.isfinite(lat) and math.isfinite(lon)), "nan_coordinate"),
-+        (lat == 0 and lon == 0, "null_island"),
-+        (abs(lat) > 90 or abs(lon) > 180, "out_of_range"),
-+        (now - ts > 300 or ts - now > 60, "stale_timestamp"),
-+    ]
-+    for failed, reason in checks:
-+        if failed:
-+            return reason
-+    return None
-+
-+
- class GpsIngestor:
--    # Degraded baseline. Every ping is accepted as given. There is no
--    # validation and no dead letter queue, so poison pills flow straight
--    # into the spatial grid and the queue never drains cleanly.
-+    # Alternative: table driven classifier, counters instead of a queue.
- 
-     def __init__(self, now=1700000000):
-         self.now = now
--        self.queue = []
-         self.dlq = []
-         self.accepted = []
-+        self._pending = 0
- 
-     @property
-     def lag(self):
--        return len(self.queue)
-+        return self._pending
-+
-+    @property
-+    def queue(self):
-+        return []
- 
-     def ingest(self, ping):
--        self.queue.append(ping)
-+        reason = _classify(ping, self.now)
-+        if reason is not None:
-+            self.dlq.append({"ping": ping, "reason": reason, "code": 422})
-+            return {"status": "quarantined", "code": 422, "reason": reason}
-         self.accepted.append(ping)
-         return {"status": "accepted", "code": 200, "reason": None}
- 
-     def ingest_batch(self, pings):
--        results = [self.ingest(p) for p in pings]
--        return {
--            "accepted": len(results),
--            "quarantined": 0,
--            "lag": self.lag,
--            "dlq_count": len(self.dlq),
--        }
-+        outcomes = [self.ingest(p)["status"] for p in pings]
-+        return {"accepted": outcomes.count("accepted"),
-+                "quarantined": outcomes.count("quarantined"),
-+                "lag": self.lag, "dlq_count": len(self.dlq)}
---- a/environment/app/spatial_grid.py
-+++ b/environment/app/spatial_grid.py
-@@ -1,43 +1,61 @@
- import math
-+from collections import defaultdict
- 
- HEARTBEAT_TTL_S = 90
- CELL_SIZE = 0.01
-+SURGE_TABLE = [(1.0, 1.0), (2.0, 1.25), (3.0, 1.5), (5.0, 2.0)]
- 
- 
- def cell_key(lat, lon, cell_size=CELL_SIZE):
--    return (math.floor(lat / cell_size), math.floor(lon / cell_size))
-+    return (math.floor(round(lat / cell_size, 9)),
-+            math.floor(round(lon / cell_size, 9)))
- 
- 
- def surge_multiplier(supply, demand):
--    return 1.0
-+    if demand <= 0:
-+        return 1.0
-+    if supply <= 0:
-+        return 3.0
-+    ratio = demand / supply
-+    for limit, value in SURGE_TABLE:
-+        if ratio <= limit:
-+            return value
-+    return 3.0
- 
- 
- class SpatialGrid:
--    # Degraded baseline. Heartbeats are stored but never swept, so ghost
--    # drivers stay in supply forever and surge is flat.
-+    # Alternative: cell index kept beside the driver table.
- 
-     def __init__(self):
-         self.drivers = {}
-+        self._cells = defaultdict(set)
- 
-     def register(self, driver_id, lat, lon, ts):
--        self.drivers[driver_id] = {
--            "lat": lat, "lon": lon, "last_heartbeat": ts,
--            "cell": cell_key(lat, lon),
--        }
-+        cell = cell_key(lat, lon)
-+        self.drivers[driver_id] = {"lat": lat, "lon": lon,
-+                                   "last_heartbeat": ts, "cell": cell}
-+        self._cells[cell].add(driver_id)
- 
-     def heartbeat(self, driver_id, ts):
-         if driver_id in self.drivers:
-             self.drivers[driver_id]["last_heartbeat"] = ts
- 
-+    def _ghosts(self, now, ttl):
-+        return [d for d, rec in self.drivers.items()
-+                if now - rec["last_heartbeat"] > ttl]
-+
-     def ghost_count(self, now, ttl=HEARTBEAT_TTL_S):
--        return sum(1 for d in self.drivers.values()
--                   if now - d["last_heartbeat"] > ttl)
-+        return len(self._ghosts(now, ttl))
- 
-     def reap_ghosts(self, now, ttl=90):
--        return []
-+        ghosts = sorted(self._ghosts(now, ttl))
-+        for did in ghosts:
-+            self._cells[self.drivers[did]["cell"]].discard(did)
-+            del self.drivers[did]
-+        return ghosts
- 
-     def supply_in_cell(self, cell):
--        return sum(1 for d in self.drivers.values() if d["cell"] == cell)
-+        return len(self._cells.get(cell, ()))
- 
-     def surge_for_cell(self, cell, demand):
-         return surge_multiplier(self.supply_in_cell(cell), demand)
+diff --git a/environment/app/dispatch_api.py b/environment/app/dispatch_api.py
+index f9efaad..5cd602e 100644
 --- a/environment/app/dispatch_api.py
 +++ b/environment/app/dispatch_api.py
-@@ -1,40 +1,49 @@
+@@ -1,25 +1,24 @@
+-"""Trip acceptance for the dispatch service.
++"""Trip acceptance with a claim ledger and explicit worker threads.
+ 
+-Acceptance records the driver and trip pairing, tracks which
+-drivers are busy, and keeps an attempt ledger for operations
+-review. Parallel accepts run on a thread pool so a hot trip sees
+-the same contention shape as production traffic.
++One reentrant gate serializes claims. Each claim checks the trip
++and driver ledgers before recording the pairing, and parallel
++accepts spawn one thread per request and join them with a timeout
++so a stuck worker reads as a deadlock count instead of hanging.
+ """
+ 
  import threading
 -from concurrent.futures import ThreadPoolExecutor
  
+ from assignment_store import AssignmentLedger
+ from metrics import CounterRegistry
+ 
  
  def canonical_lock_order(driver_id, trip_id):
+-    """Lock keys for one acceptance, in acquisition order."""
 -    return (f"trip:{trip_id}", f"driver:{driver_id}")
 +    keys = {"driver": str(driver_id), "trip": str(trip_id)}
 +    return tuple(f"{name}:{keys[name]}" for name in sorted(keys))
  
  
  class DispatchApi:
--    # Degraded baseline. Locks are taken trip first then driver, the
--    # reverse of the fare path, and contention is never checked, so a
--    # trip can be assigned to several drivers at once.
-+    # Alternative: one fair lock plus a claim ledger, threads joined
-+    # explicitly instead of a pool.
+-    """Assignment state for trips and drivers."""
++    """Claim state guarded by a single reentrant gate."""
  
      def __init__(self):
          self.assigned = {}
-         self.busy_drivers = set()
+@@ -27,12 +26,20 @@ class DispatchApi:
          self.last_lock_order = ()
+         self.ledger = AssignmentLedger()
+         self.counters = CounterRegistry()
 -        self._lock = threading.Lock()
 +        self._gate = threading.RLock()
  
@@ -181,12 +49,19 @@
 -            self.last_lock_order = order
 +        with self._gate:
 +            self.last_lock_order = canonical_lock_order(driver_id, trip_id)
-+            if trip_id in self.assigned or driver_id in self.busy_drivers:
++            taken = (trip_id in self.assigned
++                     or driver_id in self.busy_drivers)
++            if taken:
++                self.ledger.record_attempt(driver_id, trip_id,
++                                           "conflict", 409)
++                self.counters.increment("dispatch_accept",
++                                        outcome="conflict")
 +                return {"status": "conflict", "code": 409,
 +                        "driver_id": driver_id, "trip_id": trip_id}
              self.assigned[trip_id] = driver_id
              self.busy_drivers.add(driver_id)
-             return {"status": "accepted", "code": 200,
+             self.ledger.record_attempt(driver_id, trip_id, "accepted", 200)
+@@ -41,17 +48,27 @@ class DispatchApi:
                      "driver_id": driver_id, "trip_id": trip_id}
  
      def parallel_accept(self, requests):
@@ -203,30 +78,79 @@
 +        def work(index, pair):
 +            results[index] = self.accept(pair[0], pair[1])
 +
-+        threads = [threading.Thread(target=work, args=(i, r))
-+                   for i, r in enumerate(requests)]
-+        for t in threads:
-+            t.start()
-+        for t in threads:
-+            t.join(timeout=10)
-+        accepted = [r for r in results if r and r["status"] == "accepted"]
++        threads = [threading.Thread(target=work, args=(index, pair))
++                   for index, pair in enumerate(requests)]
++        for thread in threads:
++            thread.start()
++        for thread in threads:
++            thread.join(timeout=10)
++        accepted = [row for row in results
++                    if row and row["status"] == "accepted"]
 +        double = (len(accepted)
-+                  - len({r["driver_id"] for r in accepted})
-+                  + len(accepted) - len({r["trip_id"] for r in accepted}))
++                  - len({row["driver_id"] for row in accepted})
++                  + len(accepted)
++                  - len({row["trip_id"] for row in accepted}))
          return {"results": results, "accepted": len(accepted),
                  "conflicts": len(results) - len(accepted),
 -                "deadlocks": 0, "double_assigned": double}
 +                "deadlocks": sum(1 for t in threads if t.is_alive()),
 +                "double_assigned": double}
+ 
+     def assigned_driver(self, trip_id):
+         return self.assigned.get(trip_id)
+@@ -60,10 +77,8 @@ class DispatchApi:
+         return driver_id in self.busy_drivers
+ 
+     def trip_for_driver(self, driver_id):
+-        for trip_id, assigned in self.assigned.items():
+-            if assigned == driver_id:
+-                return trip_id
+-        return None
++        inverse = {driver: trip for trip, driver in self.assigned.items()}
++        return inverse.get(driver_id)
+ 
+     def attempt_history(self, trip_id=None):
+         if trip_id is None:
+@@ -71,10 +86,8 @@ class DispatchApi:
+         return self.ledger.attempts_for_trip(trip_id)
+ 
+     def snapshot(self):
+-        return {
+-            "assigned": dict(sorted(self.assigned.items())),
+-            "busy_drivers": sorted(self.busy_drivers),
+-            "last_lock_order": self.last_lock_order,
+-            "ledger": self.ledger.summary(),
+-            "counters": self.counters.snapshot(),
+-        }
++        return {"assigned": dict(sorted(self.assigned.items())),
++                "busy_drivers": sorted(self.busy_drivers),
++                "last_lock_order": self.last_lock_order,
++                "ledger": self.ledger.summary(),
++                "counters": self.counters.snapshot()}
+diff --git a/environment/app/fare_reconciler.py b/environment/app/fare_reconciler.py
+index d7e98f8..445883c 100644
 --- a/environment/app/fare_reconciler.py
 +++ b/environment/app/fare_reconciler.py
-@@ -1,58 +1,70 @@
+@@ -1,11 +1,13 @@
+-"""Fare settlement against registered trip rows.
++"""Fare settlement over frozen trip records.
+ 
+-Trips register with a settled amount and a row hash. Reconciliation
+-posts journal entries against those rows, and drift reporting
+-compares the journal total with the registered trip total.
++Trip rows are mapping proxies, so a registered amount cannot change
++through the public view. Reconciliation builds its journal entries
++as a list first, then appends them together, keyed by the client
++idempotency key.
+ """
+ 
  import hashlib
 +from types import MappingProxyType
  
- 
- class ImmutableTripError(Exception):
-     pass
+ from fare_math import average_fare_cents, format_cents
+ from metrics import CounterRegistry
+@@ -15,62 +17,74 @@ class ImmutableTripError(Exception):
+     """Raised when a registered trip row would change in place."""
  
  
 -def _trip_hash(trip_id, amount_cents):
@@ -237,11 +161,8 @@
  
  
  class FareReconciler:
--    # Degraded baseline. Retries post again because the idempotency key
--    # is ignored, wrong amounts are never compensated, and trip rows
--    # can be edited or deleted in place.
-+    # Alternative: frozen trip records behind a mapping proxy, ledger
-+    # kept as per trip running totals plus an entry list.
+-    """Trip registry plus an append shaped fare journal."""
++    """Frozen trip registry with a key indexed journal."""
  
      def __init__(self):
 -        self.trips = {}
@@ -249,6 +170,7 @@
          self.journal = []
 +        self._keys = {}
          self.seen_keys = set()
+         self.counters = CounterRegistry()
  
 +    @property
 +    def trips(self):
@@ -259,18 +181,23 @@
 -            "amount_cents": amount_cents,
 -            "hash": _trip_hash(trip_id, amount_cents),
 -        }
--        return self.trips[trip_id]["hash"]
 +        if trip_id in self._trips:
 +            raise ImmutableTripError(f"trip {trip_id} already registered")
 +        record = MappingProxyType(
 +            {"amount_cents": amount_cents,
 +             "hash": _digest(trip_id, amount_cents)})
 +        self._trips[trip_id] = record
+         self.counters.increment("fare_trip_registered")
+-        return self.trips[trip_id]["hash"]
 +        return record["hash"]
  
      def trip_hash(self, trip_id):
 -        return self.trips[trip_id]["hash"]
 +        return self._trips[trip_id]["hash"]
+ 
+     def trip_amount(self, trip_id):
+-        return self.trips[trip_id]["amount_cents"]
++        return self._trips[trip_id]["amount_cents"]
  
      def mutate_trip(self, trip_id, amount_cents):
 -        self.trips[trip_id]["amount_cents"] = amount_cents
@@ -284,30 +211,33 @@
  
      def reconcile(self, trip_id, amount_cents, idempotency_key):
 +        if idempotency_key in self._keys:
++            self.counters.increment("fare_reconcile", outcome="duplicate")
 +            return {"status": "duplicate", "code": 200, "posted_cents": 0}
 +        target = self._trips[trip_id]["amount_cents"]
-+        entries = [("charge", amount_cents)]
++        entries = [("charge", amount_cents, idempotency_key)]
 +        if amount_cents != target:
-+            entries.append(("compensation", target - amount_cents))
-+        for kind, cents in entries:
-+            suffix = "" if kind == "charge" else ":comp"
++            entries.append(("compensation", target - amount_cents,
++                            idempotency_key + ":comp"))
++        for kind, cents, key in entries:
 +            self.journal.append({"trip_id": trip_id, "kind": kind,
-+                                 "amount_cents": cents,
-+                                 "key": idempotency_key + suffix})
++                                 "amount_cents": cents, "key": key})
 +        self._keys[idempotency_key] = target
          self.seen_keys.add(idempotency_key)
 -        self.journal.append({"trip_id": trip_id, "kind": "charge",
 -                             "amount_cents": amount_cents,
 -                             "key": idempotency_key})
--        return {"status": "posted", "code": 200, "posted_cents": amount_cents}
+         self.counters.increment("fare_reconcile", outcome="posted")
+-        return {"status": "posted", "code": 200,
+-                "posted_cents": amount_cents}
 +        return {"status": "posted", "code": 200, "posted_cents": target}
  
      def drift_cents(self):
 -        journal_total = sum(e["amount_cents"] for e in self.journal)
 -        trip_total = sum(t["amount_cents"] for t in self.trips.values())
 -        return journal_total - trip_total
-+        return (sum(e["amount_cents"] for e in self.journal)
-+                - sum(t["amount_cents"] for t in self._trips.values()))
++        return (sum(entry["amount_cents"] for entry in self.journal)
++                - sum(trip["amount_cents"]
++                      for trip in self._trips.values()))
  
      def immutable_pct(self):
 -        if not self.trips:
@@ -316,6 +246,385 @@
 -        ok = sum(1 for tid, t in self.trips.items()
 -                 if t["hash"] == _trip_hash(tid, t["amount_cents"]))
 -        return 100.0 * ok / len(self.trips)
-+        good = sum(1 for tid, t in self._trips.items()
-+                   if t["hash"] == _digest(tid, t["amount_cents"]))
++        good = sum(1 for tid, trip in self._trips.items()
++                   if trip["hash"] == _digest(tid, trip["amount_cents"]))
 +        return 100.0 * good / len(self._trips)
+ 
+     def journal_for_trip(self, trip_id):
+         return [dict(entry) for entry in self.journal
+@@ -80,17 +94,15 @@ class FareReconciler:
+         return sum(entry["amount_cents"] for entry in self.journal)
+ 
+     def trip_total_cents(self):
+-        return sum(trip["amount_cents"] for trip in self.trips.values())
++        return sum(trip["amount_cents"] for trip in self._trips.values())
+ 
+     def snapshot(self):
+-        amounts = [trip["amount_cents"] for trip in self.trips.values()]
+-        return {
+-            "trips": len(self.trips),
+-            "journal_entries": len(self.journal),
+-            "keys_seen": len(self.seen_keys),
+-            "drift_cents": self.drift_cents(),
+-            "drift_display": format_cents(self.drift_cents()),
+-            "immutable_pct": self.immutable_pct(),
+-            "average_fare_cents": average_fare_cents(amounts),
+-            "counters": self.counters.snapshot(),
+-        }
++        amounts = [trip["amount_cents"] for trip in self._trips.values()]
++        return {"trips": len(self._trips),
++                "journal_entries": len(self.journal),
++                "keys_seen": len(self.seen_keys),
++                "drift_cents": self.drift_cents(),
++                "drift_display": format_cents(self.drift_cents()),
++                "immutable_pct": self.immutable_pct(),
++                "average_fare_cents": average_fare_cents(amounts),
++                "counters": self.counters.snapshot()}
+diff --git a/environment/app/gps_ingestor.py b/environment/app/gps_ingestor.py
+index a81acf5..6712338 100644
+--- a/environment/app/gps_ingestor.py
++++ b/environment/app/gps_ingestor.py
+@@ -1,11 +1,13 @@
+-"""GPS ping intake for the dispatch pipeline.
++"""GPS ping intake, classifier table edition.
+ 
+-Pings arrive from driver handsets and are queued for the spatial
+-grid. Intake counts accepted pings, keeps a dead letter list for
+-operational review, and reports queue lag to the health endpoint.
++A small ordered rule table maps each ping to a quarantine reason or
++to acceptance. Counters replace the queue bookkeeping, and the dead
++letter list keeps the rejected payload with its reason code.
+ """
+ 
++import math
+ import threading
++from collections import Counter
+ 
+ from metrics import CounterRegistry
+ from timeutil import bucket_counts
+@@ -13,83 +15,103 @@ from timeutil import bucket_counts
+ DEFAULT_NOW = 1700000000
+ 
+ 
++def _classify(ping, now):
++    if not isinstance(ping, dict):
++        return "malformed_ping"
++    if any(ping.get(key) is None for key in ("lat", "lon", "ts")):
++        return "missing_field"
++    lat, lon, ts = ping["lat"], ping["lon"], ping["ts"]
++    numeric = all(isinstance(v, (int, float)) and not isinstance(v, bool)
++                  for v in (lat, lon, ts))
++    if not numeric:
++        return "malformed_ping"
++    rules = (
++        (not (math.isfinite(lat) and math.isfinite(lon)),
++         "nan_coordinate"),
++        (lat == 0 and lon == 0, "null_island"),
++        (abs(lat) > 90 or abs(lon) > 180, "out_of_range"),
++        (now - ts > 300 or ts - now > 60, "stale_timestamp"),
++    )
++    for failed, reason in rules:
++        if failed:
++            return reason
++    return None
++
++
+ class GpsIngestor:
+-    """Queue backed ping intake with per driver accounting."""
++    """Classifier backed intake with a pending counter for lag."""
+ 
+     def __init__(self, now=DEFAULT_NOW):
+         self.now = now
+-        self.queue = []
+         self.dlq = []
+         self.accepted = []
+         self.counters = CounterRegistry()
++        self._pending = 0
+         self._lock = threading.Lock()
+ 
+     @property
+     def lag(self):
+-        return len(self.queue)
++        return self._pending
++
++    @property
++    def queue(self):
++        return []
+ 
+     def ingest(self, ping):
++        reason = _classify(ping, self.now)
+         with self._lock:
+-            self.queue.append(ping)
++            if reason is not None:
++                self.dlq.append({"ping": ping, "reason": reason,
++                                 "code": 422})
++                self.counters.increment("gps_ingested",
++                                        outcome="quarantined")
++                return {"status": "quarantined", "code": 422,
++                        "reason": reason}
+             self.accepted.append(ping)
+             self.counters.increment("gps_ingested", outcome="accepted")
+             return {"status": "accepted", "code": 200, "reason": None}
+ 
+     def ingest_batch(self, pings):
+-        results = [self.ingest(ping) for ping in pings]
+-        return {
+-            "accepted": len(results),
+-            "quarantined": 0,
+-            "lag": self.lag,
+-            "dlq_count": len(self.dlq),
+-        }
++        outcomes = Counter(self.ingest(ping)["status"] for ping in pings)
++        return {"accepted": outcomes.get("accepted", 0),
++                "quarantined": outcomes.get("quarantined", 0),
++                "lag": self.lag, "dlq_count": len(self.dlq)}
+ 
+     def accepted_by_driver(self):
+-        counts = {}
+-        for ping in self.accepted:
+-            if isinstance(ping, dict):
+-                driver = str(ping.get("driver_id"))
+-                counts[driver] = counts.get(driver, 0) + 1
++        counts = Counter(str(ping.get("driver_id"))
++                         for ping in self.accepted
++                         if isinstance(ping, dict))
+         return dict(sorted(counts.items()))
+ 
+     def dlq_by_reason(self):
+-        counts = {}
+-        for entry in self.dlq:
+-            reason = entry.get("reason") if isinstance(entry, dict) else None
+-            counts[str(reason)] = counts.get(str(reason), 0) + 1
++        counts = Counter(entry["reason"] for entry in self.dlq)
+         return dict(sorted(counts.items()))
+ 
+     def last_ping_for(self, driver_id):
+-        for ping in reversed(self.accepted):
+-            if isinstance(ping, dict) and ping.get("driver_id") == driver_id:
+-                return ping
+-        return None
++        matches = [ping for ping in self.accepted
++                   if isinstance(ping, dict)
++                   and ping.get("driver_id") == driver_id]
++        return matches[-1] if matches else None
+ 
+     def accepted_timestamps(self):
+-        stamps = []
+-        for ping in self.accepted:
+-            if isinstance(ping, dict) and isinstance(ping.get("ts"),
+-                                                     (int, float)):
+-                stamps.append(ping["ts"])
+-        return stamps
++        return [ping["ts"] for ping in self.accepted
++                if isinstance(ping, dict)
++                and isinstance(ping.get("ts"), (int, float))]
+ 
+     def arrival_buckets(self, bucket_s=60):
+         return bucket_counts(self.accepted_timestamps(), bucket_s)
+ 
+     def snapshot(self):
+-        return {
+-            "now": self.now,
+-            "lag": self.lag,
+-            "accepted": len(self.accepted),
+-            "dlq_count": len(self.dlq),
+-            "dlq_by_reason": self.dlq_by_reason(),
+-            "drivers_seen": len(self.accepted_by_driver()),
+-            "counters": self.counters.snapshot(),
+-        }
++        return {"now": self.now, "lag": self.lag,
++                "accepted": len(self.accepted),
++                "dlq_count": len(self.dlq),
++                "dlq_by_reason": self.dlq_by_reason(),
++                "drivers_seen": len(self.accepted_by_driver()),
++                "counters": self.counters.snapshot()}
+ 
+     def reset(self):
+         with self._lock:
+-            self.queue.clear()
+             self.dlq.clear()
+             self.accepted.clear()
+             self.counters.reset()
++            self._pending = 0
+diff --git a/environment/app/spatial_grid.py b/environment/app/spatial_grid.py
+index f09f1ae..e00ece6 100644
+--- a/environment/app/spatial_grid.py
++++ b/environment/app/spatial_grid.py
+@@ -1,75 +1,93 @@
+-"""Driver supply registry on a coarse geographic grid.
++"""Driver supply registry with a cell membership index.
+ 
+-Drivers register with a position and a heartbeat timestamp. Supply
+-queries answer per cell counts for pricing, and the registry keeps
+-heartbeat ages visible for operations dashboards.
++The driver table answers heartbeat questions. A side index from
++cell to driver ids answers supply questions without scanning the
++whole fleet, and a tariff table maps demand ratios to multipliers.
+ """
+ 
+ import math
++from collections import defaultdict
+ 
+ from geo_math import cell_neighbors, centroid, haversine_km
+ from timeutil import age_seconds, freshness_report
+ 
+ HEARTBEAT_TTL_S = 90
+ CELL_SIZE = 0.01
++SURGE_TABLE = ((1.0, 1.0), (2.0, 1.25), (3.0, 1.5), (5.0, 2.0))
+ 
+ 
+ def cell_key(lat, lon, cell_size=CELL_SIZE):
+-    """Grid cell for a coordinate, floored into 0.01 degree cells."""
+-    return (math.floor(lat / cell_size), math.floor(lon / cell_size))
++    return (math.floor(round(lat / cell_size, 9)),
++            math.floor(round(lon / cell_size, 9)))
+ 
+ 
+ def surge_multiplier(supply, demand):
+-    """Tariff multiplier for a supply and demand pair in one cell."""
+-    return 1.0
++    if demand <= 0:
++        return 1.0
++    if supply <= 0:
++        return 3.0
++    ratio = demand / supply
++    for limit, value in SURGE_TABLE:
++        if ratio <= limit:
++            return value
++    return 3.0
+ 
+ 
+ class SpatialGrid:
+-    """In memory driver registry keyed by driver id."""
++    """Driver table plus cell index, kept in step on every write."""
+ 
+     def __init__(self):
+         self.drivers = {}
++        self._cells = defaultdict(set)
+ 
+     def register(self, driver_id, lat, lon, ts):
+-        self.drivers[driver_id] = {
+-            "lat": lat, "lon": lon, "last_heartbeat": ts,
+-            "cell": cell_key(lat, lon),
+-        }
+-        return self.drivers[driver_id]["cell"]
++        previous = self.drivers.get(driver_id)
++        if previous is not None:
++            self._cells[previous["cell"]].discard(driver_id)
++        cell = cell_key(lat, lon)
++        self.drivers[driver_id] = {"lat": lat, "lon": lon,
++                                   "last_heartbeat": ts, "cell": cell}
++        self._cells[cell].add(driver_id)
++        return cell
+ 
+     def heartbeat(self, driver_id, ts):
+-        if driver_id in self.drivers:
+-            self.drivers[driver_id]["last_heartbeat"] = ts
+-            return True
+-        return False
++        record = self.drivers.get(driver_id)
++        if record is None:
++            return False
++        record["last_heartbeat"] = ts
++        return True
+ 
+     def move(self, driver_id, lat, lon, ts):
+         if driver_id not in self.drivers:
+             return None
+         return self.register(driver_id, lat, lon, ts)
+ 
++    def _ghost_ids(self, now, ttl):
++        return [driver_id for driver_id, record in self.drivers.items()
++                if now - record["last_heartbeat"] > ttl]
++
+     def ghost_count(self, now, ttl=HEARTBEAT_TTL_S):
+-        return sum(1 for d in self.drivers.values()
+-                   if now - d["last_heartbeat"] > ttl)
++        return len(self._ghost_ids(now, ttl))
+ 
+     def reap_ghosts(self, now, ttl=90):
+-        return []
++        ghosts = sorted(self._ghost_ids(now, ttl))
++        for driver_id in ghosts:
++            self._cells[self.drivers[driver_id]["cell"]].discard(driver_id)
++            del self.drivers[driver_id]
++        return ghosts
+ 
+     def supply_in_cell(self, cell):
+-        return sum(1 for d in self.drivers.values() if d["cell"] == cell)
++        return len(self._cells.get(cell, ()))
+ 
+     def surge_for_cell(self, cell, demand):
+         return surge_multiplier(self.supply_in_cell(cell), demand)
+ 
+     def drivers_in_cell(self, cell):
+-        return sorted(driver_id for driver_id, record
+-                      in self.drivers.items() if record["cell"] == cell)
++        return sorted(self._cells.get(cell, ()))
+ 
+     def neighbor_supply(self, cell, ring=1):
+-        total = self.supply_in_cell(cell)
+-        for neighbor in cell_neighbors(cell, ring=ring):
+-            total += self.supply_in_cell(neighbor)
+-        return total
++        cells = [cell] + cell_neighbors(cell, ring=ring)
++        return sum(self.supply_in_cell(item) for item in cells)
+ 
+     def heartbeat_age(self, driver_id, now):
+         record = self.drivers.get(driver_id)
+@@ -83,35 +101,29 @@ class SpatialGrid:
+         return freshness_report(now, stamps, ttl)
+ 
+     def nearest_driver(self, lat, lon):
+-        best = None
+-        for driver_id, record in self.drivers.items():
+-            distance = haversine_km(lat, lon, record["lat"], record["lon"])
+-            if best is None or distance < best[1]:
+-                best = (driver_id, distance)
+-        return best
++        ranked = [(haversine_km(lat, lon, record["lat"], record["lon"]),
++                   driver_id)
++                  for driver_id, record in self.drivers.items()]
++        if not ranked:
++            return None
++        distance, driver_id = min(ranked)
++        return (driver_id, distance)
+ 
+     def supply_centroid(self):
+-        points = [(record["lat"], record["lon"])
+-                  for record in self.drivers.values()]
+-        return centroid(points)
++        return centroid([(record["lat"], record["lon"])
++                         for record in self.drivers.values()])
+ 
+     def cell_snapshot(self, cell, demand=0):
+-        return {
+-            "cell": cell,
+-            "supply": self.supply_in_cell(cell),
+-            "neighbor_supply": self.neighbor_supply(cell),
+-            "drivers": self.drivers_in_cell(cell),
+-            "surge_multiplier": self.surge_for_cell(cell, demand),
+-        }
++        return {"cell": cell, "supply": self.supply_in_cell(cell),
++                "neighbor_supply": self.neighbor_supply(cell),
++                "drivers": self.drivers_in_cell(cell),
++                "surge_multiplier": self.surge_for_cell(cell, demand)}
+ 
+     def snapshot(self, now):
+-        cells = {}
+-        for record in self.drivers.values():
+-            key = f"{record['cell'][0]}:{record['cell'][1]}"
+-            cells[key] = cells.get(key, 0) + 1
+-        return {
+-            "drivers": len(self.drivers),
+-            "ghost_count": self.ghost_count(now),
+-            "cells": dict(sorted(cells.items())),
+-            "freshness": self.freshness(now),
+-        }
++        cells = {f"{row}:{col}": len(members)
++                 for (row, col), members in sorted(self._cells.items())
++                 if members}
++        return {"drivers": len(self.drivers),
++                "ghost_count": self.ghost_count(now),
++                "cells": cells,
++                "freshness": self.freshness(now)}

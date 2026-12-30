@@ -1,0 +1,13 @@
+{
+  "seed": 416983,
+  "now": 1700000000,
+  "ping_count": 4000,
+  "driver_count": 180,
+  "ghost_count": 60,
+  "trip_count": 600,
+  "parallel_requests": 16,
+  "demand_example": 40,
+  "base_lat": 31.2,
+  "base_lon": 121.45,
+  "span_degrees": 0.1
+}

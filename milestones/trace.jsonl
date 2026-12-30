@@ -1,5 +1,0 @@
-{"duration_note": "measured durations live in audit reports", "milestone": "m1", "step": "baseline_and_seed", "token_estimate": 5400, "token_note": "estimate, recorded at build time", "ts": "2026-12-28T17:38:13+00:00"}
-{"duration_note": "measured durations live in audit reports", "milestone": "m2", "step": "gps_dlq", "token_estimate": 3600, "token_note": "estimate, recorded at build time", "ts": "2026-12-28T17:38:13+00:00"}
-{"duration_note": "measured durations live in audit reports", "milestone": "m3", "step": "ghost_reaper_surge", "token_estimate": 3600, "token_note": "estimate, recorded at build time", "ts": "2026-12-28T17:38:13+00:00"}
-{"duration_note": "measured durations live in audit reports", "milestone": "m4", "step": "lock_order_fare_journal", "token_estimate": 4200, "token_note": "estimate, recorded at build time", "ts": "2026-12-28T17:38:13+00:00"}
-{"duration_note": "measured durations live in audit reports", "milestone": "audit", "step": "tests_mutants_trial_scan", "token_estimate": 4800, "token_note": "estimate, recorded at build time", "ts": "2026-12-28T17:38:13+00:00"}

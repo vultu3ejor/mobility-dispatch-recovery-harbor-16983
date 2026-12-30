@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Local verification. No Docker required. Container files are provided
-# for containerized runs; this script is the sandbox path.
+# Local verification. Live tests skip here unless REQUIRE_LIVE_INFRA
+# or PGHOST is set. The compose verify service runs the same suite
+# against real Postgres, Redis, and the api container.
 set -u
 cd "$(dirname "$0")/.."
 export PYTHONDONTWRITEBYTECODE=1
@@ -9,19 +10,18 @@ fail=0
 note() { echo "== $1"; }
 
 note "nop baseline must fail"
-"$PY" -m unittest tests.test_outputs tests.test_anti_cheat > audit/nop_result.txt 2>&1
+"$PY" -B -m unittest tests.test_outputs tests.test_anti_cheat tests.test_live_integration > audit/nop_result.txt 2>&1
 nop_code=$?
 echo "nop_exit_code=$nop_code" >> audit/nop_result.txt
-cat audit/nop_result.txt | tail -3
+tail -3 audit/nop_result.txt
 if [ "$nop_code" -eq 0 ]; then echo "FAIL nop passed"; fail=1; fi
 
 note "oracle reference patch must pass"
 TMP1="$(mktemp -d)"
-cp -r environment tests solution "$TMP1/"
 mkdir -p "$TMP1/repo"
-cp -r environment tests solution "$TMP1/repo/"
+cp -r environment tests solution fixtures "$TMP1/repo/"
 (cd "$TMP1/repo" && git apply solution/reference.patch 2>/dev/null || patch -p1 -i solution/reference.patch)
-(cd "$TMP1/repo" && HARBOR_APP_DIR="$TMP1/repo/environment/app" "$PY" -m unittest tests.test_outputs tests.test_anti_cheat) > audit/oracle_result.txt 2>&1
+(cd "$TMP1/repo" && HARBOR_APP_DIR="$TMP1/repo/environment/app" "$PY" -B -m unittest tests.test_outputs tests.test_anti_cheat tests.test_live_integration) > audit/oracle_result.txt 2>&1
 oracle_code=$?
 echo "oracle_exit_code=$oracle_code" >> audit/oracle_result.txt
 tail -3 audit/oracle_result.txt
@@ -31,9 +31,9 @@ rm -rf "$TMP1"
 note "alt implementation must pass"
 TMP2="$(mktemp -d)"
 mkdir -p "$TMP2/repo"
-cp -r environment tests solution "$TMP2/repo/"
+cp -r environment tests solution fixtures "$TMP2/repo/"
 (cd "$TMP2/repo" && git apply solution/alt_impl.patch 2>/dev/null || patch -p1 -i solution/alt_impl.patch)
-(cd "$TMP2/repo" && HARBOR_APP_DIR="$TMP2/repo/environment/app" "$PY" -m unittest tests.test_outputs tests.test_anti_cheat) > audit/alt_impl_result.txt 2>&1
+(cd "$TMP2/repo" && HARBOR_APP_DIR="$TMP2/repo/environment/app" "$PY" -B -m unittest tests.test_outputs tests.test_anti_cheat tests.test_live_integration) > audit/alt_impl_result.txt 2>&1
 alt_code=$?
 echo "alt_impl_exit_code=$alt_code" >> audit/alt_impl_result.txt
 tail -3 audit/alt_impl_result.txt
@@ -41,31 +41,37 @@ if [ "$alt_code" -ne 0 ]; then echo "FAIL alt_impl"; fail=1; fi
 rm -rf "$TMP2"
 
 note "negative controls"
-"$PY" audit/run_negative_controls.py || fail=1
+"$PY" -B audit/run_negative_controls.py || fail=1
 
 note "mutants"
-"$PY" audit/run_mutants.py || fail=1
+"$PY" -B audit/run_mutants.py || fail=1
 
 note "milestones replay"
-"$PY" audit/verify_milestones.py || fail=1
+"$PY" -B audit/verify_milestones.py || fail=1
 
-note "model trial replay"
-"$PY" audit/run_model_trial.py || fail=1
+note "checkpoint scripts"
+for checkpoint in m1 m2 m3 m4; do
+  PATH="$(dirname "$PY"):$PATH" sh "checkpoints/$checkpoint/verify.sh" > "/tmp/checkpoint_${checkpoint}_16983.txt" 2>&1
+  checkpoint_code=$?
+  tail -3 "/tmp/checkpoint_${checkpoint}_16983.txt"
+  if [ "$checkpoint_code" -ne 0 ]; then echo "FAIL checkpoint $checkpoint"; fail=1; fi
+done
 
 note "compliance and SPDX scan"
-"$PY" audit/compliance_scan.py || fail=1
+"$PY" -B audit/compliance_scan.py || fail=1
 
 note "repro hashes"
 {
-  sha256sum environment/logs/incident.jsonl environment/db/schema.sql \
-    environment/seed_outage.py environment/app/service.py
+  sha256sum environment/logs/incident.jsonl db/init/001_schema.sql \
+    environment/seed_outage.py environment/app/service.py \
+    requirements.lock fixtures/scenario.json
 } > audit/repro_hashes.txt
 cat audit/repro_hashes.txt
 
 note "clean bytecode and write SHA256SUMS last"
 find . -name __pycache__ -type d -prune -exec rm -rf {} +
 find . -name "*.pyc" -delete
-"$PY" - <<'SHAEOF'
+"$PY" -B - <<'SHAEOF'
 import hashlib, pathlib
 root = pathlib.Path(".")
 entries = []

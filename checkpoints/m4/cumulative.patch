@@ -1,74 +1,165 @@
+# Checkpoint m4 cumulative patch.
+diff --git a/environment/app/dispatch_api.py b/environment/app/dispatch_api.py
+index f9efaad..e2d4a93 100644
+--- a/environment/app/dispatch_api.py
++++ b/environment/app/dispatch_api.py
+@@ -15,7 +15,7 @@ from metrics import CounterRegistry
+ 
+ def canonical_lock_order(driver_id, trip_id):
+     """Lock keys for one acceptance, in acquisition order."""
+-    return (f"trip:{trip_id}", f"driver:{driver_id}")
++    return tuple(sorted([f"driver:{driver_id}", f"trip:{trip_id}"]))
+ 
+ 
+ class DispatchApi:
+@@ -33,6 +33,13 @@ class DispatchApi:
+         order = canonical_lock_order(driver_id, trip_id)
+         with self._lock:
+             self.last_lock_order = order
++            if trip_id in self.assigned or driver_id in self.busy_drivers:
++                self.ledger.record_attempt(driver_id, trip_id,
++                                           "conflict", 409)
++                self.counters.increment("dispatch_accept",
++                                        outcome="conflict")
++                return {"status": "conflict", "code": 409,
++                        "driver_id": driver_id, "trip_id": trip_id}
+             self.assigned[trip_id] = driver_id
+             self.busy_drivers.add(driver_id)
+             self.ledger.record_attempt(driver_id, trip_id, "accepted", 200)
+diff --git a/environment/app/fare_reconciler.py b/environment/app/fare_reconciler.py
+index d7e98f8..e92b36d 100644
+--- a/environment/app/fare_reconciler.py
++++ b/environment/app/fare_reconciler.py
+@@ -30,6 +30,8 @@ class FareReconciler:
+         self.counters = CounterRegistry()
+ 
+     def register_trip(self, trip_id, amount_cents):
++        if trip_id in self.trips:
++            raise ImmutableTripError(f"trip {trip_id} already registered")
+         self.trips[trip_id] = {
+             "amount_cents": amount_cents,
+             "hash": _trip_hash(trip_id, amount_cents),
+@@ -44,21 +46,30 @@ class FareReconciler:
+         return self.trips[trip_id]["amount_cents"]
+ 
+     def mutate_trip(self, trip_id, amount_cents):
+-        self.trips[trip_id]["amount_cents"] = amount_cents
+-        return {"status": "mutated", "code": 200}
++        raise ImmutableTripError("trip rows are immutable")
+ 
+     def delete_trip(self, trip_id):
+-        del self.trips[trip_id]
+-        return {"status": "deleted", "code": 200}
++        raise ImmutableTripError("trip rows are immutable")
+ 
+     def reconcile(self, trip_id, amount_cents, idempotency_key):
++        if idempotency_key in self.seen_keys:
++            self.counters.increment("fare_reconcile", outcome="duplicate")
++            return {"status": "duplicate", "code": 200, "posted_cents": 0}
++        trip_amount = self.trips[trip_id]["amount_cents"]
+         self.seen_keys.add(idempotency_key)
+         self.journal.append({"trip_id": trip_id, "kind": "charge",
+                              "amount_cents": amount_cents,
+                              "key": idempotency_key})
++        posted = amount_cents
++        if amount_cents != trip_amount:
++            diff = trip_amount - amount_cents
++            self.journal.append({"trip_id": trip_id,
++                                 "kind": "compensation",
++                                 "amount_cents": diff,
++                                 "key": idempotency_key + ":comp"})
++            posted += diff
+         self.counters.increment("fare_reconcile", outcome="posted")
+-        return {"status": "posted", "code": 200,
+-                "posted_cents": amount_cents}
++        return {"status": "posted", "code": 200, "posted_cents": posted}
+ 
+     def drift_cents(self):
+         journal_total = sum(e["amount_cents"] for e in self.journal)
+diff --git a/environment/app/gps_ingestor.py b/environment/app/gps_ingestor.py
+index a81acf5..f018d07 100644
 --- a/environment/app/gps_ingestor.py
 +++ b/environment/app/gps_ingestor.py
-@@ -1,7 +1,13 @@
+@@ -5,12 +5,15 @@ grid. Intake counts accepted pings, keeps a dead letter list for
+ operational review, and reports queue lag to the health endpoint.
+ """
+ 
 +import math
-+
+ import threading
+ 
+ from metrics import CounterRegistry
+ from timeutil import bucket_counts
+ 
+ DEFAULT_NOW = 1700000000
 +STALE_AFTER_S = 300
 +FUTURE_SKEW_S = 60
-+
-+
- class GpsIngestor:
--    # Degraded baseline. Every ping is accepted as given. There is no
--    # validation and no dead letter queue, so poison pills flow straight
--    # into the spatial grid and the queue never drains cleanly.
-+    # Validates GPS pings. Poison pills go to the DLQ with a reason code
-+    # and a 422 style result. Valid pings drain immediately, so lag is 0
-+    # after every batch and ingestion never raises on bad coordinates.
  
-     def __init__(self, now=1700000000):
-         self.now = now
-@@ -13,16 +19,42 @@
+ 
+ class GpsIngestor:
+@@ -28,18 +31,52 @@ class GpsIngestor:
      def lag(self):
          return len(self.queue)
  
 +    def _reject(self, ping, reason):
-+        entry = {"ping": ping, "reason": reason, "code": 422}
-+        self.dlq.append(entry)
++        self.dlq.append({"ping": ping, "reason": reason, "code": 422})
++        self.counters.increment("gps_ingested", outcome="quarantined")
 +        return {"status": "quarantined", "code": 422, "reason": reason}
 +
      def ingest(self, ping):
-+        if not isinstance(ping, dict):
-+            return self._reject(ping, "malformed_ping")
-+        lat = ping.get("lat")
-+        lon = ping.get("lon")
-+        ts = ping.get("ts")
-+        if lat is None or lon is None or ts is None:
-+            return self._reject(ping, "missing_field")
-+        if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
-+            return self._reject(ping, "malformed_ping")
-+        if not math.isfinite(lat) or not math.isfinite(lon):
-+            return self._reject(ping, "nan_coordinate")
-+        if lat == 0.0 and lon == 0.0:
-+            return self._reject(ping, "null_island")
-+        if lat < -90.0 or lat > 90.0:
-+            return self._reject(ping, "out_of_range")
-+        if lon < -180.0 or lon > 180.0:
-+            return self._reject(ping, "out_of_range")
-+        if self.now - ts > STALE_AFTER_S:
-+            return self._reject(ping, "stale_timestamp")
-+        if ts - self.now > FUTURE_SKEW_S:
-+            return self._reject(ping, "stale_timestamp")
-         self.queue.append(ping)
--        self.accepted.append(ping)
-+        self.accepted.append(self.queue.pop(0))
-         return {"status": "accepted", "code": 200, "reason": None}
+         with self._lock:
++            if not isinstance(ping, dict):
++                return self._reject(ping, "malformed_ping")
++            lat = ping.get("lat")
++            lon = ping.get("lon")
++            ts = ping.get("ts")
++            if lat is None or lon is None or ts is None:
++                return self._reject(ping, "missing_field")
++            if isinstance(lat, bool) or isinstance(lon, bool):
++                return self._reject(ping, "malformed_ping")
++            if not isinstance(lat, (int, float)):
++                return self._reject(ping, "malformed_ping")
++            if not isinstance(lon, (int, float)):
++                return self._reject(ping, "malformed_ping")
++            if not isinstance(ts, (int, float)) or isinstance(ts, bool):
++                return self._reject(ping, "malformed_ping")
++            if not math.isfinite(lat) or not math.isfinite(lon):
++                return self._reject(ping, "nan_coordinate")
++            if lat == 0.0 and lon == 0.0:
++                return self._reject(ping, "null_island")
++            if lat < -90.0 or lat > 90.0:
++                return self._reject(ping, "out_of_range")
++            if lon < -180.0 or lon > 180.0:
++                return self._reject(ping, "out_of_range")
++            if self.now - ts > STALE_AFTER_S:
++                return self._reject(ping, "stale_timestamp")
++            if ts - self.now > FUTURE_SKEW_S:
++                return self._reject(ping, "stale_timestamp")
+             self.queue.append(ping)
+-            self.accepted.append(ping)
++            self.accepted.append(self.queue.pop(0))
+             self.counters.increment("gps_ingested", outcome="accepted")
+             return {"status": "accepted", "code": 200, "reason": None}
  
      def ingest_batch(self, pings):
-         results = [self.ingest(p) for p in pings]
+         results = [self.ingest(ping) for ping in pings]
          return {
 -            "accepted": len(results),
 -            "quarantined": 0,
-+            "accepted": sum(1 for r in results if r["status"] == "accepted"),
-+            "quarantined": sum(1 for r in results if r["status"] == "quarantined"),
++            "accepted": sum(1 for r in results
++                            if r["status"] == "accepted"),
++            "quarantined": sum(1 for r in results
++                               if r["status"] == "quarantined"),
              "lag": self.lag,
              "dlq_count": len(self.dlq),
          }
+diff --git a/environment/app/spatial_grid.py b/environment/app/spatial_grid.py
+index f09f1ae..2ad5b53 100644
 --- a/environment/app/spatial_grid.py
 +++ b/environment/app/spatial_grid.py
-@@ -9,12 +9,26 @@
- 
+@@ -21,7 +21,20 @@ def cell_key(lat, lon, cell_size=CELL_SIZE):
  
  def surge_multiplier(supply, demand):
+     """Tariff multiplier for a supply and demand pair in one cell."""
 -    return 1.0
 +    if demand <= 0:
 +        return 1.0
@@ -87,15 +178,7 @@
  
  
  class SpatialGrid:
--    # Degraded baseline. Heartbeats are stored but never swept, so ghost
--    # drivers stay in supply forever and surge is flat.
-+    # Driver registry on a coarse grid. A driver whose heartbeat is older
-+    # than the 90 second TTL is a ghost and is reaped. Age exactly equal
-+    # to the TTL is still alive.
- 
-     def __init__(self):
-         self.drivers = {}
-@@ -34,7 +48,11 @@
+@@ -53,7 +66,11 @@ class SpatialGrid:
                     if now - d["last_heartbeat"] > ttl)
  
      def reap_ghosts(self, now, ttl=90):
@@ -108,91 +191,3 @@
  
      def supply_in_cell(self, cell):
          return sum(1 for d in self.drivers.values() if d["cell"] == cell)
---- a/environment/app/dispatch_api.py
-+++ b/environment/app/dispatch_api.py
-@@ -3,13 +3,14 @@
- 
- 
- def canonical_lock_order(driver_id, trip_id):
--    return (f"trip:{trip_id}", f"driver:{driver_id}")
-+    return tuple(sorted([f"driver:{driver_id}", f"trip:{trip_id}"]))
- 
- 
- class DispatchApi:
--    # Degraded baseline. Locks are taken trip first then driver, the
--    # reverse of the fare path, and contention is never checked, so a
--    # trip can be assigned to several drivers at once.
-+    # Trip acceptance under a canonical lock order. Every accept takes
-+    # locks in sorted key order, so two contending accepts can never
-+    # hold and wait in opposite orders. Contention returns 409 and a
-+    # driver or trip is never assigned twice.
- 
-     def __init__(self):
-         self.assigned = {}
-@@ -21,6 +22,9 @@
-         order = canonical_lock_order(driver_id, trip_id)
-         with self._lock:
-             self.last_lock_order = order
-+            if trip_id in self.assigned or driver_id in self.busy_drivers:
-+                return {"status": "conflict", "code": 409,
-+                        "driver_id": driver_id, "trip_id": trip_id}
-             self.assigned[trip_id] = driver_id
-             self.busy_drivers.add(driver_id)
-             return {"status": "accepted", "code": 200,
---- a/environment/app/fare_reconciler.py
-+++ b/environment/app/fare_reconciler.py
-@@ -11,9 +11,9 @@
- 
- 
- class FareReconciler:
--    # Degraded baseline. Retries post again because the idempotency key
--    # is ignored, wrong amounts are never compensated, and trip rows
--    # can be edited or deleted in place.
-+    # Append only fare journal. Trip rows are immutable once registered.
-+    # A retry with the same Idempotency-Key posts nothing. A wrong amount
-+    # is fixed with a compensating entry, never by editing the trip.
- 
-     def __init__(self):
-         self.trips = {}
-@@ -21,6 +21,8 @@
-         self.seen_keys = set()
- 
-     def register_trip(self, trip_id, amount_cents):
-+        if trip_id in self.trips:
-+            raise ImmutableTripError(f"trip {trip_id} already registered")
-         self.trips[trip_id] = {
-             "amount_cents": amount_cents,
-             "hash": _trip_hash(trip_id, amount_cents),
-@@ -31,19 +33,27 @@
-         return self.trips[trip_id]["hash"]
- 
-     def mutate_trip(self, trip_id, amount_cents):
--        self.trips[trip_id]["amount_cents"] = amount_cents
--        return {"status": "mutated", "code": 200}
-+        raise ImmutableTripError("trip rows are immutable")
- 
-     def delete_trip(self, trip_id):
--        del self.trips[trip_id]
--        return {"status": "deleted", "code": 200}
-+        raise ImmutableTripError("trip rows are immutable")
- 
-     def reconcile(self, trip_id, amount_cents, idempotency_key):
-+        if idempotency_key in self.seen_keys:
-+            return {"status": "duplicate", "code": 200, "posted_cents": 0}
-         self.seen_keys.add(idempotency_key)
-+        trip_amount = self.trips[trip_id]["amount_cents"]
-         self.journal.append({"trip_id": trip_id, "kind": "charge",
-                              "amount_cents": amount_cents,
-                              "key": idempotency_key})
--        return {"status": "posted", "code": 200, "posted_cents": amount_cents}
-+        posted = amount_cents
-+        if amount_cents != trip_amount:
-+            diff = trip_amount - amount_cents
-+            self.journal.append({"trip_id": trip_id, "kind": "compensation",
-+                                 "amount_cents": diff,
-+                                 "key": idempotency_key + ":comp"})
-+            posted += diff
-+        return {"status": "posted", "code": 200, "posted_cents": posted}
- 
-     def drift_cents(self):
-         journal_total = sum(e["amount_cents"] for e in self.journal)
