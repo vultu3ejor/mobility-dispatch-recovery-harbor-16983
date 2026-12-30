@@ -1,0 +1,364 @@
+diff --git a/environment/app/dispatch_api.py b/environment/app/dispatch_api.py
+index f9efaad..630279d 100644
+--- a/environment/app/dispatch_api.py
++++ b/environment/app/dispatch_api.py
+@@ -15,7 +15,7 @@ from metrics import CounterRegistry
+ 
+ def canonical_lock_order(driver_id, trip_id):
+     """Lock keys for one acceptance, in acquisition order."""
+-    return (f"trip:{trip_id}", f"driver:{driver_id}")
++    return tuple(sorted((f"driver:{driver_id}", f"trip:{trip_id}")))
+ 
+ 
+ class DispatchApi:
+@@ -33,11 +33,15 @@ class DispatchApi:
+         order = canonical_lock_order(driver_id, trip_id)
+         with self._lock:
+             self.last_lock_order = order
+-            self.assigned[trip_id] = driver_id
+-            self.busy_drivers.add(driver_id)
+-            self.ledger.record_attempt(driver_id, trip_id, "accepted", 200)
+-            self.counters.increment("dispatch_accept", outcome="accepted")
+-            return {"status": "accepted", "code": 200,
++            if trip_id in self.assigned or driver_id in self.busy_drivers:
++                status, code = "conflict", 409
++            else:
++                self.assigned[trip_id] = driver_id
++                self.busy_drivers.add(driver_id)
++                status, code = "accepted", 200
++            self.ledger.record_attempt(driver_id, trip_id, status, code)
++            self.counters.increment("dispatch_accept", outcome=status)
++            return {"status": status, "code": code,
+                     "driver_id": driver_id, "trip_id": trip_id}
+ 
+     def parallel_accept(self, requests):
+@@ -54,16 +58,19 @@ class DispatchApi:
+                 "deadlocks": 0, "double_assigned": double}
+ 
+     def assigned_driver(self, trip_id):
+-        return self.assigned.get(trip_id)
++        with self._lock:
++            return self.assigned.get(trip_id)
+ 
+     def is_busy(self, driver_id):
+-        return driver_id in self.busy_drivers
++        with self._lock:
++            return driver_id in self.busy_drivers
+ 
+     def trip_for_driver(self, driver_id):
+-        for trip_id, assigned in self.assigned.items():
+-            if assigned == driver_id:
+-                return trip_id
+-        return None
++        with self._lock:
++            for trip_id, assigned in self.assigned.items():
++                if assigned == driver_id:
++                    return trip_id
++            return None
+ 
+     def attempt_history(self, trip_id=None):
+         if trip_id is None:
+@@ -71,10 +78,11 @@ class DispatchApi:
+         return self.ledger.attempts_for_trip(trip_id)
+ 
+     def snapshot(self):
+-        return {
+-            "assigned": dict(sorted(self.assigned.items())),
+-            "busy_drivers": sorted(self.busy_drivers),
+-            "last_lock_order": self.last_lock_order,
+-            "ledger": self.ledger.summary(),
+-            "counters": self.counters.snapshot(),
+-        }
++        with self._lock:
++            return {
++                "assigned": dict(sorted(self.assigned.items())),
++                "busy_drivers": sorted(self.busy_drivers),
++                "last_lock_order": self.last_lock_order,
++                "ledger": self.ledger.summary(),
++                "counters": self.counters.snapshot(),
++            }
+diff --git a/environment/app/fare_reconciler.py b/environment/app/fare_reconciler.py
+index d7e98f8..d957892 100644
+--- a/environment/app/fare_reconciler.py
++++ b/environment/app/fare_reconciler.py
+@@ -1,11 +1,8 @@
+-"""Fare settlement against registered trip rows.
+-
+-Trips register with a settled amount and a row hash. Reconciliation
+-posts journal entries against those rows, and drift reporting
+-compares the journal total with the registered trip total.
+-"""
++"""Fare settlement against immutable registered trip rows."""
+ 
+ import hashlib
++from threading import RLock
++from types import MappingProxyType
+ 
+ from fare_math import average_fare_cents, format_cents
+ from metrics import CounterRegistry
+@@ -21,76 +18,123 @@ def _trip_hash(trip_id, amount_cents):
+ 
+ 
+ class FareReconciler:
+-    """Trip registry plus an append shaped fare journal."""
++    """Immutable trip registry with an append-only fare journal."""
+ 
+     def __init__(self):
+-        self.trips = {}
+-        self.journal = []
+-        self.seen_keys = set()
++        self._lock = RLock()
++        self._trips = {}
++        self._journal = []
++        self._seen_keys = set()
++        self._posted_totals = {}
+         self.counters = CounterRegistry()
+ 
++    @property
++    def trips(self):
++        with self._lock:
++            return MappingProxyType(self._trips.copy())
++
++    @property
++    def journal(self):
++        with self._lock:
++            return [dict(entry) for entry in self._journal]
++
++    @property
++    def seen_keys(self):
++        with self._lock:
++            return frozenset(self._seen_keys)
++
+     def register_trip(self, trip_id, amount_cents):
+-        self.trips[trip_id] = {
+-            "amount_cents": amount_cents,
+-            "hash": _trip_hash(trip_id, amount_cents),
+-        }
+-        self.counters.increment("fare_trip_registered")
+-        return self.trips[trip_id]["hash"]
++        with self._lock:
++            if trip_id in self._trips:
++                raise ImmutableTripError(f"Trip {trip_id} is already registered")
++            row_hash = _trip_hash(trip_id, amount_cents)
++            self._trips[trip_id] = MappingProxyType({
++                "amount_cents": amount_cents,
++                "hash": row_hash,
++            })
++            self._posted_totals[trip_id] = 0
++            self.counters.increment("fare_trip_registered")
++            return row_hash
+ 
+     def trip_hash(self, trip_id):
+-        return self.trips[trip_id]["hash"]
++        with self._lock:
++            return self._trips[trip_id]["hash"]
+ 
+     def trip_amount(self, trip_id):
+-        return self.trips[trip_id]["amount_cents"]
++        with self._lock:
++            return self._trips[trip_id]["amount_cents"]
+ 
+     def mutate_trip(self, trip_id, amount_cents):
+-        self.trips[trip_id]["amount_cents"] = amount_cents
+-        return {"status": "mutated", "code": 200}
++        raise ImmutableTripError(f"Trip {trip_id} cannot be modified")
+ 
+     def delete_trip(self, trip_id):
+-        del self.trips[trip_id]
+-        return {"status": "deleted", "code": 200}
++        raise ImmutableTripError(f"Trip {trip_id} cannot be deleted")
+ 
+     def reconcile(self, trip_id, amount_cents, idempotency_key):
+-        self.seen_keys.add(idempotency_key)
+-        self.journal.append({"trip_id": trip_id, "kind": "charge",
+-                             "amount_cents": amount_cents,
+-                             "key": idempotency_key})
+-        self.counters.increment("fare_reconcile", outcome="posted")
+-        return {"status": "posted", "code": 200,
+-                "posted_cents": amount_cents}
++        with self._lock:
++            if idempotency_key in self._seen_keys:
++                self.counters.increment("fare_reconcile", outcome="duplicate")
++                return {"status": "duplicate", "code": 200,
++                        "posted_cents": 0}
++
++            expected = self._trips[trip_id]["amount_cents"]
++            previous = self._posted_totals[trip_id]
++            adjustment = expected - previous - amount_cents
++            entries = [{"trip_id": trip_id, "kind": "charge",
++                        "amount_cents": amount_cents,
++                        "key": idempotency_key}]
++            if adjustment:
++                entries.append({
++                    "trip_id": trip_id,
++                    "kind": "compensation",
++                    "amount_cents": adjustment,
++                    "key": f"{idempotency_key}:compensation",
++                })
++
++            self._journal.extend(entries)
++            self._seen_keys.add(idempotency_key)
++            self._posted_totals[trip_id] = previous + amount_cents + adjustment
++            self.counters.increment("fare_reconcile", outcome="posted")
++            return {"status": "posted", "code": 200,
++                    "posted_cents": amount_cents,
++                    "compensation_cents": adjustment}
+ 
+     def drift_cents(self):
+-        journal_total = sum(e["amount_cents"] for e in self.journal)
+-        trip_total = sum(t["amount_cents"] for t in self.trips.values())
+-        return journal_total - trip_total
++        with self._lock:
++            return self.journal_total_cents() - self.trip_total_cents()
+ 
+     def immutable_pct(self):
+-        if not self.trips:
+-            return 100.0
+-        ok = sum(1 for tid, t in self.trips.items()
+-                 if t["hash"] == _trip_hash(tid, t["amount_cents"]))
+-        return 100.0 * ok / len(self.trips)
++        with self._lock:
++            if not self._trips:
++                return 100.0
++            ok = sum(1 for tid, trip in self._trips.items()
++                     if trip["hash"] == _trip_hash(tid, trip["amount_cents"]))
++            return 100.0 * ok / len(self._trips)
+ 
+     def journal_for_trip(self, trip_id):
+-        return [dict(entry) for entry in self.journal
+-                if entry["trip_id"] == trip_id]
++        with self._lock:
++            return [dict(entry) for entry in self._journal
++                    if entry["trip_id"] == trip_id]
+ 
+     def journal_total_cents(self):
+-        return sum(entry["amount_cents"] for entry in self.journal)
++        with self._lock:
++            return sum(entry["amount_cents"] for entry in self._journal)
+ 
+     def trip_total_cents(self):
+-        return sum(trip["amount_cents"] for trip in self.trips.values())
++        with self._lock:
++            return sum(trip["amount_cents"] for trip in self._trips.values())
+ 
+     def snapshot(self):
+-        amounts = [trip["amount_cents"] for trip in self.trips.values()]
+-        return {
+-            "trips": len(self.trips),
+-            "journal_entries": len(self.journal),
+-            "keys_seen": len(self.seen_keys),
+-            "drift_cents": self.drift_cents(),
+-            "drift_display": format_cents(self.drift_cents()),
+-            "immutable_pct": self.immutable_pct(),
+-            "average_fare_cents": average_fare_cents(amounts),
+-            "counters": self.counters.snapshot(),
+-        }
++        with self._lock:
++            amounts = [trip["amount_cents"] for trip in self._trips.values()]
++            drift = self.drift_cents()
++            return {
++                "trips": len(self._trips),
++                "journal_entries": len(self._journal),
++                "keys_seen": len(self._seen_keys),
++                "drift_cents": drift,
++                "drift_display": format_cents(drift),
++                "immutable_pct": self.immutable_pct(),
++                "average_fare_cents": average_fare_cents(amounts),
++                "counters": self.counters.snapshot(),
++            }
+diff --git a/environment/app/gps_ingestor.py b/environment/app/gps_ingestor.py
+index a81acf5..2ad1b9e 100644
+--- a/environment/app/gps_ingestor.py
++++ b/environment/app/gps_ingestor.py
+@@ -5,6 +5,7 @@ grid. Intake counts accepted pings, keeps a dead letter list for
+ operational review, and reports queue lag to the health endpoint.
+ """
+ 
++import math
+ import threading
+ 
+ from metrics import CounterRegistry
+@@ -28,21 +29,73 @@ class GpsIngestor:
+     def lag(self):
+         return len(self.queue)
+ 
++    def _validate(self, ping):
++        if not isinstance(ping, dict):
++            return "malformed_ping"
++        if any(key not in ping for key in ("driver_id", "lat", "lon", "ts")):
++            return "missing_field"
++
++        driver_id = ping["driver_id"]
++        if (isinstance(driver_id, bool)
++                or not isinstance(driver_id, (str, int))
++                or (isinstance(driver_id, str) and not driver_id.strip())):
++            return "malformed_ping"
++
++        lat, lon, ts = ping["lat"], ping["lon"], ping["ts"]
++        if any(isinstance(value, bool) or not isinstance(value, (int, float))
++               for value in (lat, lon, ts)):
++            return "malformed_ping"
++        if any(isinstance(value, float) and not math.isfinite(value)
++               for value in (lat, lon)):
++            return "nan_coordinate"
++        if lat == 0 and lon == 0:
++            return "null_island"
++        if not -90 <= lat <= 90 or not -180 <= lon <= 180:
++            return "out_of_range"
++        if isinstance(ts, float) and not math.isfinite(ts):
++            return "stale_timestamp"
++        if ts < self.now - 300 or ts > self.now + 60:
++            return "stale_timestamp"
++        return None
++
+     def ingest(self, ping):
+         with self._lock:
+             self.queue.append(ping)
+-            self.accepted.append(ping)
+-            self.counters.increment("gps_ingested", outcome="accepted")
+-            return {"status": "accepted", "code": 200, "reason": None}
++            try:
++                try:
++                    reason = self._validate(ping)
++                except Exception:
++                    reason = "malformed_ping"
++
++                if reason is not None:
++                    result = {"status": "quarantined", "code": 422,
++                              "reason": reason}
++                    self.dlq.append({"ping": ping, **result})
++                else:
++                    self.accepted.append(ping)
++                    result = {"status": "accepted", "code": 200,
++                              "reason": None}
++                self.counters.increment("gps_ingested", outcome=result["status"])
++                return result
++            finally:
++                self.queue.pop()
+ 
+     def ingest_batch(self, pings):
+-        results = [self.ingest(ping) for ping in pings]
+-        return {
+-            "accepted": len(results),
+-            "quarantined": 0,
+-            "lag": self.lag,
+-            "dlq_count": len(self.dlq),
+-        }
++        accepted = 0
++        quarantined = 0
++        for ping in pings:
++            result = self.ingest(ping)
++            if result["status"] == "accepted":
++                accepted += 1
++            else:
++                quarantined += 1
++        with self._lock:
++            return {
++                "accepted": accepted,
++                "quarantined": quarantined,
++                "lag": self.lag,
++                "dlq_count": len(self.dlq),
++            }
+ 
+     def accepted_by_driver(self):
+         counts = {}

@@ -1,5 +1,5 @@
 compliance scan
-files_scanned=72
+files_scanned=77
 secret_pattern_hits=0
 copyleft_dependency_hits=0
 excluded: .git, audit/compliance_scan.txt, audit/SHA256SUMS,

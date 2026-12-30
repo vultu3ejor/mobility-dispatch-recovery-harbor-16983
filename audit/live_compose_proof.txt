@@ -1,0 +1,57 @@
+# Live Docker Verification Proof (#16983 V3.0.0)
+
+- Static AST Reachability: {'pkg': 'app', 'entries': ['main', 'service'], 'total_modules': 20, 'reachable_count': 20, 'orphans': []}
+- Exact Duplicate Code/SQL Files: 0
+- Compose Services: ['db', 'cache', 'api', 'solve', 'verify'] (valid=True, drivers_match=True)
+- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.251
+- Solve Container Isolation: True
+
+## NOP (Untouched Starter)
+- runner: live_docker_compose
+- verify_rc: 1
+- tail:
+ation.TestLiveIntegration.test_reap_ghost_clears_row_and_presence)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/app/tests/test_live_integration.py", line 227, in test_reap_ghost_clears_row_and_presence
+    self.assertIn(ghost_id, body["reaped"])
+AssertionError: 'live-ghost-de8c0343f341' not found in []
+
+----------------------------------------------------------------------
+Ran 60 tests in 1.188s
+
+FAILED (failures=34, errors=1)
+
+## Oracle Reference Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- live_pg_proof:
+6
+13
+- live_redis_proof:
+11
+total_commands_processed:116
+keyspace_hits:10
+keyspace_misses:1
+- tail:
+eat_writes_driver_row_and_redis_presence (tests.test_live_integration.TestLiveIntegration.test_heartbeat_writes_driver_row_and_redis_presence) ... ok
+test_postgres_schema_present (tests.test_live_integration.TestLiveIntegration.test_postgres_schema_present) ... ok
+test_reap_ghost_clears_row_and_presence (tests.test_live_integration.TestLiveIntegration.test_reap_ghost_clears_row_and_presence) ... ok
+
+----------------------------------------------------------------------
+Ran 60 tests in 1.518s
+
+OK
+
+## Alternative Independent Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- tail:
+eat_writes_driver_row_and_redis_presence (tests.test_live_integration.TestLiveIntegration.test_heartbeat_writes_driver_row_and_redis_presence) ... ok
+test_postgres_schema_present (tests.test_live_integration.TestLiveIntegration.test_postgres_schema_present) ... ok
+test_reap_ghost_clears_row_and_presence (tests.test_live_integration.TestLiveIntegration.test_reap_ghost_clears_row_and_presence) ... ok
+
+----------------------------------------------------------------------
+Ran 60 tests in 1.356s
+
+OK
